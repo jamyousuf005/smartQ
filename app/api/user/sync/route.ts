@@ -7,9 +7,20 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { clerkId, name, email, role } = body;
 
-    if (!clerkId || !name || !email || !role) {
+    console.log('[SYNC] Received request:', { clerkId, name, email, role });
+
+    if (!clerkId || !name || !role) {
+      console.error('[SYNC] Missing required fields');
       return NextResponse.json(
-        { error: 'Missing required fields' },
+        { error: 'Missing required fields (clerkId, name, role)' },
+        { status: 400 }
+      );
+    }
+
+    if (!email) {
+      console.error('[SYNC] Missing email');
+      return NextResponse.json(
+        { error: 'Email is required' },
         { status: 400 }
       );
     }
@@ -18,26 +29,40 @@ export async function POST(req: Request) {
 
     // Check if user exists
     let user = await userModel.findOne({ clerkId });
+    let isNewUser = false;
+    let wasCreatedByWebhook = false;
 
     if (!user) {
       try {
         // Create new user with the selected role
+        console.log('[SYNC] Creating new user with role:', role);
         user = await userModel.create({
           clerkId,
           name,
-          email,
-          role: role, // Use the role requested from the frontend (e.g. 'admin' or 'patient')
+          ...(email && { email }),
+          role: role,
           isAccountVerified: true,
         });
+        isNewUser = true;
+        console.log('[SYNC] User created successfully:', user._id);
       } catch (err: any) {
         if (err.code === 11000) {
           // Webhook beat us to it, fetch the user created by the webhook
+          console.log('[SYNC] Duplicate key error - webhook created user first, fetching...');
           user = await userModel.findOne({ clerkId });
-          if (!user) throw new Error('User not found after duplicate key error');
+          if (!user) {
+            console.error('[SYNC] User not found after duplicate key error');
+            throw new Error('User not found after duplicate key error');
+          }
+          wasCreatedByWebhook = true;
+          console.log('[SYNC] Fetched user created by webhook:', { role: user.role, createdAt: user.createdAt });
         } else {
+          console.error('[SYNC] Error creating user:', err);
           throw err;
         }
       }
+    } else {
+      console.log('[SYNC] Existing user found:', { role: user.role, createdAt: user.createdAt });
     }
 
     if (user) {
@@ -47,7 +72,7 @@ export async function POST(req: Request) {
         user.name = name;
         needsSave = true;
       }
-      if (user.email !== email && email) {
+      if (email && user.email !== email) {
         user.email = email;
         needsSave = true;
       }
@@ -56,29 +81,62 @@ export async function POST(req: Request) {
         needsSave = true;
       }
       
-      // If the webhook created the user as 'patient', but they selected 'admin', 
-      // upgrade them if the account is newly created (within 5 minutes).
+      // Handle role upgrade from patient to admin
+      // This happens when:
+      // 1. Webhook created user as 'patient' but user is signing up as 'admin'
+      // 2. Existing patient account trying to access as admin (blocked)
       if (user.role === 'patient' && role === 'admin') {
         const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000);
-        if (user.createdAt > fiveMinsAgo) {
+        const userCreatedAt = new Date(user.createdAt);
+        const isRecentlyCreated = userCreatedAt > fiveMinsAgo;
+        
+        console.log('[SYNC] Role upgrade check:', { 
+          isNewUser, 
+          wasCreatedByWebhook, 
+          userCreatedAt, 
+          fiveMinsAgo, 
+          isRecentlyCreated 
+        });
+        
+        // Allow upgrade if:
+        // - We just created the user (isNewUser)
+        // - Webhook just created the user (wasCreatedByWebhook + recently created)
+        // - User was created very recently (within 5 minutes)
+        if (isNewUser || (wasCreatedByWebhook && isRecentlyCreated) || isRecentlyCreated) {
+          console.log('[SYNC] Upgrading role from patient to admin');
           user.role = 'admin';
           needsSave = true;
+        } else {
+          // Existing patient account trying to access as admin — block it
+          console.log('[SYNC] ROLE_MISMATCH: Existing patient trying to access as admin');
+          return NextResponse.json(
+            { 
+              success: false, 
+              error: 'ROLE_MISMATCH',
+              message: 'This account is registered as a patient. Please use a different account for admin access, or contact an administrator to upgrade your role.',
+              user 
+            },
+            { status: 403 }
+          );
         }
       }
       
       if (needsSave) {
+        console.log('[SYNC] Saving user changes...');
         await user.save();
+        console.log('[SYNC] User saved successfully');
       }
     }
 
+    console.log('[SYNC] Sync completed successfully:', { role: user.role });
     return NextResponse.json(
       { success: true, user },
       { status: 200 }
     );
   } catch (error: any) {
-    console.error('Error syncing user:', error);
+    console.error('[SYNC] Error syncing user:', error);
     return NextResponse.json(
-      { error: 'Internal Server Error' },
+      { error: 'Internal Server Error', details: error.message },
       { status: 500 }
     );
   }

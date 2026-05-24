@@ -1,0 +1,568 @@
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Building2,
+  MapPin,
+  Phone,
+  Mail,
+  Clock,
+  Users,
+  CheckCircle2,
+  ArrowRight,
+  ArrowLeft
+} from 'lucide-react';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
+import { Textarea } from '../ui/textarea';
+import { toast } from 'sonner';
+import { clinicSchema } from '@/lib/schemas/clinic';
+
+interface ClinicSetupFormProps {
+  onComplete: (clinicData: ClinicData) => void;
+}
+
+export interface ClinicData {
+  // Basic Information
+  clinicName: string;
+  tagline: string;
+  description: string;
+
+  // Location
+  address: string;
+  city: string;
+  state: string;
+  zipCode: string;
+
+  // Contact
+  phone: string;
+  email: string;
+  website: string;
+
+  // Operating Hours
+  openTime: string;
+  closeTime: string;
+  workingDays: string[];
+
+  // Additional Info
+  specialties: string;
+  facilities: string;
+  emergencyServices: boolean;
+}
+
+const steps = [
+  {
+    id: 1,
+    title: 'Basic Information',
+    description: 'Tell us about your clinic',
+    icon: Building2,
+  },
+  {
+    id: 2,
+    title: 'Location Details',
+    description: 'Where is your clinic located',
+    icon: MapPin,
+  },
+  {
+    id: 3,
+    title: 'Contact Information',
+    description: 'How can patients reach you',
+    icon: Phone,
+  },
+  {
+    id: 4,
+    title: 'Operating Hours',
+    description: 'When are you available',
+    icon: Clock,
+  },
+  {
+    id: 5,
+    title: 'Services & Facilities',
+    description: 'What do you offer',
+    icon: Users,
+  },
+];
+
+export function ClinicSetupForm({ onComplete }: ClinicSetupFormProps) {
+  const [currentStep, setCurrentStep] = useState(1);
+  const [formData, setFormData] = useState<ClinicData>({
+    clinicName: '',
+    tagline: '',
+    description: '',
+    address: '',
+    city: '',
+    state: '',
+    zipCode: '',
+    phone: '',
+    email: '',
+    website: '',
+    openTime: '09:00',
+    closeTime: '17:00',
+    workingDays: [],
+    specialties: '',
+    facilities: '',
+    emergencyServices: false,
+  });
+
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  const toggleDay = (day: string) => {
+    setFormData(prev => ({
+      ...prev,
+      workingDays: prev.workingDays.includes(day)
+        ? prev.workingDays.filter(d => d !== day)
+        : [...prev.workingDays, day]
+    }));
+  };
+
+// ... (in the component)
+  const [errors, setErrors] = useState<Partial<Record<keyof ClinicData, string>>>({});
+
+  const validateStep = (step: number) => {
+    const result = clinicSchema.safeParse(formData);
+    if (result.success) {
+      setErrors({});
+      return true;
+    }
+
+    const newErrors: Partial<Record<keyof ClinicData, string>> = {};
+    result.error.issues.forEach(issue => {
+      const path = issue.path[0] as keyof ClinicData;
+      newErrors[path] = issue.message;
+    });
+
+    setErrors(newErrors);
+
+    // Check if current step has errors
+    const stepFields: Record<number, (keyof ClinicData)[]> = {
+      1: ['clinicName', 'tagline', 'description'],
+      2: ['address', 'city', 'state', 'zipCode'],
+      3: ['phone', 'email', 'website'],
+      4: ['openTime', 'closeTime', 'workingDays'],
+      5: ['specialties', 'facilities', 'emergencyServices'],
+    };
+
+    const currentStepFields = stepFields[step];
+    const hasErrorInCurrentStep = currentStepFields.some(field => newErrors[field]);
+
+    if (hasErrorInCurrentStep) {
+      toast.error('Please fix the errors before proceeding');
+      return false;
+    }
+
+    return true;
+  };
+
+  const handleNext = () => {
+    if (validateStep(currentStep)) {
+      if (currentStep < 5) {
+        setCurrentStep(currentStep + 1);
+      }
+    }
+  };
+
+  const handleBack = () => {
+    if (currentStep > 1) {
+      setCurrentStep(currentStep - 1);
+    }
+  };
+
+  const [isPending, startTransition] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!formData.specialties) {
+      toast.error('Please enter at least one specialty');
+      return;
+    }
+
+    startTransition(true);
+    try {
+      const { createClinic } = await import('@/lib/actions/clinic.actions');
+      const response = await createClinic(formData);
+      
+      if (response.success) {
+        toast.success('Clinic setup completed!');
+        onComplete(formData);
+      } else {
+        toast.error(response.error || 'Failed to save clinic data');
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error('An unexpected error occurred');
+    } finally {
+      startTransition(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full"
+      >
+        {/* Header */}
+        <div className="bg-gradient-to-r from-teal-500 to-blue-600 text-white p-8 rounded-t-3xl">
+          <h1 className="text-3xl mb-2">Welcome to Smart Clinic!</h1>
+          <p className="text-teal-100">Let's set up your clinic profile</p>
+        </div>
+
+        {/* Progress Tracker */}
+        <div className="px-8 py-6 bg-gray-50 border-b border-gray-200">
+          <div className="flex items-center justify-between mb-4">
+            {steps.map((step, index) => (
+              <div key={step.id} className="flex items-center flex-1">
+                <div className="flex flex-col items-center flex-1">
+                  {/* Step Circle */}
+                  <motion.div
+                    initial={{ scale: 0.8 }}
+                    animate={{ scale: currentStep === step.id ? 1.1 : 1 }}
+                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${
+                      currentStep > step.id
+                        ? 'bg-green-500 text-white'
+                        : currentStep === step.id
+                        ? 'bg-gradient-to-r from-teal-500 to-blue-600 text-white ring-4 ring-teal-200'
+                        : 'bg-gray-200 text-gray-400'
+                    }`}
+                  >
+                    {currentStep > step.id ? (
+                      <CheckCircle2 className="w-6 h-6" />
+                    ) : (
+                      <step.icon className="w-6 h-6" />
+                    )}
+                  </motion.div>
+
+                  {/* Step Label */}
+                  <div className="text-center mt-2 hidden md:block">
+                    <div className={`text-xs font-medium ${
+                      currentStep >= step.id ? 'text-gray-900' : 'text-gray-400'
+                    }`}>
+                      {step.title}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Connector Line */}
+                {index < steps.length - 1 && (
+                  <div className={`h-1 flex-1 mx-2 rounded ${
+                    currentStep > step.id ? 'bg-green-500' : 'bg-gray-200'
+                  }`} />
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Current Step Description */}
+          <motion.div
+            key={currentStep}
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="text-center"
+          >
+            <p className="text-sm text-gray-600">{steps[currentStep - 1].description}</p>
+          </motion.div>
+        </div>
+
+        {/* Form Content */}
+        <form onSubmit={handleSubmit} className="p-8">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={currentStep}
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -20 }}
+              transition={{ duration: 0.2 }}
+            >
+              {/* Step 1: Basic Information */}
+              {currentStep === 1 && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="clinicName">Clinic Name *</Label>
+                    <Input
+                      id="clinicName"
+                      value={formData.clinicName}
+                      onChange={(e) => setFormData({ ...formData, clinicName: e.target.value })}
+                      placeholder="HealthCare Plus Clinic"
+                      className={`h-12 ${errors.clinicName ? 'border-red-500' : ''}`}
+                      required
+                    />
+                    {errors.clinicName && <p className="text-red-500 text-xs mt-1">{errors.clinicName}</p>}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="tagline">Tagline</Label>
+                    <Input
+                      id="tagline"
+                      value={formData.tagline}
+                      onChange={(e) => setFormData({ ...formData, tagline: e.target.value })}
+                      placeholder="Your health, our priority"
+                      className="h-12"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="description">Description</Label>
+                    <Textarea
+                      id="description"
+                      value={formData.description}
+                      onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                      placeholder="Describe your clinic, services, and what makes you special..."
+                      rows={4}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Step 2: Location Details */}
+              {currentStep === 2 && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="address">Street Address *</Label>
+                    <Input
+                      id="address"
+                      value={formData.address}
+                      onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                      placeholder="123 Main Street, Blue Area"
+                      className={`h-12 ${errors.address ? 'border-red-500' : ''}`}
+                      required
+                    />
+                    {errors.address && <p className="text-red-500 text-xs mt-1">{errors.address}</p>}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="city">City *</Label>
+                      <Input
+                        id="city"
+                        value={formData.city}
+                        onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                        placeholder="Islamabad"
+                        className={`h-12 ${errors.city ? 'border-red-500' : ''}`}
+                        required
+                      />
+                      {errors.city && <p className="text-red-500 text-xs mt-1">{errors.city}</p>}
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="state">State/Province</Label>
+                      <Input
+                        id="state"
+                        value={formData.state}
+                        onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                        placeholder="ICT"
+                        className="h-12"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="zipCode">Zip/Postal Code</Label>
+                    <Input
+                      id="zipCode"
+                      value={formData.zipCode}
+                      onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })}
+                      placeholder="44000"
+                      className="h-12"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Step 3: Contact Information */}
+              {currentStep === 3 && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="phone">Phone Number *</Label>
+                    <Input
+                      id="phone"
+                      type="tel"
+                      value={formData.phone}
+                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      placeholder="+92-51-1234567"
+                      className={`h-12 ${errors.phone ? 'border-red-500' : ''}`}
+                      required
+                    />
+                    {errors.phone && <p className="text-red-500 text-xs mt-1">{errors.phone}</p>}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email Address *</Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      placeholder="info@healthcareplus.com"
+                      className={`h-12 ${errors.email ? 'border-red-500' : ''}`}
+                      required
+                    />
+                    {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email}</p>}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="website">Website (Optional)</Label>
+                    <Input
+                      id="website"
+                      type="url"
+                      value={formData.website}
+                      onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                      placeholder="https://www.healthcareplus.com"
+                      className="h-12"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Step 4: Operating Hours */}
+              {currentStep === 4 && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="openTime">Opening Time</Label>
+                      <Input
+                        id="openTime"
+                        type="time"
+                        value={formData.openTime}
+                        onChange={(e) => setFormData({ ...formData, openTime: e.target.value })}
+                        className="h-12"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="closeTime">Closing Time</Label>
+                      <Input
+                        id="closeTime"
+                        type="time"
+                        value={formData.closeTime}
+                        onChange={(e) => setFormData({ ...formData, closeTime: e.target.value })}
+                        className="h-12"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Working Days *</Label>
+                    <div className="grid grid-cols-7 gap-2">
+                      {days.map((day) => (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() => toggleDay(day)}
+                          className={`h-12 rounded-xl text-sm font-medium transition-all ${
+                            formData.workingDays.includes(day)
+                              ? 'bg-teal-600 text-white shadow-md'
+                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                          }`}
+                        >
+                          {day}
+                        </button>
+                      ))}
+                    </div>
+                    {errors.workingDays && <p className="text-red-500 text-xs mt-1">{errors.workingDays}</p>}
+                  </div>
+                </div>
+              )}
+
+              {/* Step 5: Services & Facilities */}
+              {currentStep === 5 && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="specialties">Medical Specialties *</Label>
+                    <Textarea
+                      id="specialties"
+                      value={formData.specialties}
+                      onChange={(e) => setFormData({ ...formData, specialties: e.target.value })}
+                      placeholder="e.g., Cardiology, Pediatrics, Orthopedics..."
+                      rows={3}
+                      required
+                    />
+                    {errors.specialties && <p className="text-red-500 text-xs mt-1">{errors.specialties}</p>}
+                    <p className="text-xs text-gray-500">Separate multiple specialties with commas</p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="facilities">Available Facilities</Label>
+                    <Textarea
+                      id="facilities"
+                      value={formData.facilities}
+                      onChange={(e) => setFormData({ ...formData, facilities: e.target.value })}
+                      placeholder="e.g., X-Ray, Lab Tests, Pharmacy, Ambulance..."
+                      rows={3}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-3 p-4 bg-blue-50 rounded-xl">
+                    <input
+                      type="checkbox"
+                      id="emergencyServices"
+                      checked={formData.emergencyServices}
+                      onChange={(e) => setFormData({ ...formData, emergencyServices: e.target.checked })}
+                      className="w-5 h-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <Label htmlFor="emergencyServices" className="cursor-pointer">
+                      We provide 24/7 Emergency Services
+                    </Label>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
+
+          {/* Navigation Buttons */}
+          <div className="flex gap-3 mt-8 pt-6 border-t border-gray-200">
+            {currentStep > 1 && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleBack}
+                className="flex items-center gap-2"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back
+              </Button>
+            )}
+
+            <div className="flex-1" />
+
+            {currentStep < 5 ? (
+              <Button
+                type="button"
+                onClick={handleNext}
+                className="bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white flex items-center gap-2 px-8"
+              >
+                Next
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                disabled={isPending}
+                className="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white flex items-center gap-2 px-8 disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-5 h-5" />
+                {isPending ? 'Saving...' : 'Complete Setup'}
+              </Button>
+            )}
+          </div>
+        </form>
+
+        {/* Progress Indicator */}
+        <div className="px-8 pb-6">
+          <div className="flex items-center justify-between text-sm text-gray-600">
+            <span>Step {currentStep} of {steps.length}</span>
+            <span>{Math.round((currentStep / steps.length) * 100)}% Complete</span>
+          </div>
+          <div className="mt-2 h-2 bg-gray-200 rounded-full overflow-hidden">
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${(currentStep / steps.length) * 100}%` }}
+              className="h-full bg-gradient-to-r from-teal-500 to-blue-600"
+            />
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}

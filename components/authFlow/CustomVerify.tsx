@@ -30,12 +30,17 @@ export default function CustomVerify({ email, code, setCode, onVerify, error, lo
   const handleResend = async () => {
     if (!isLoaded || !signUp) return;
     try {
+      console.log('[RESEND] Requesting new verification code...');
       await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      console.log('[RESEND] New code sent successfully');
       setTimer(59);
       setCanResend(false);
       setCode('');
-    } catch (err) {
-      console.error(err);
+      // Clear any previous errors
+    } catch (err: any) {
+      console.error('[RESEND] Error resending code:', err);
+      const errorMessage = err.errors?.[0]?.message || 'Failed to resend code. Please try again.';
+      alert(errorMessage);
     }
   };
 
@@ -70,7 +75,13 @@ export default function CustomVerify({ email, code, setCode, onVerify, error, lo
             <InputOTP
               maxLength={6}
               value={code}
-              onChange={(value) => setCode(value)}
+              onChange={(value) => {
+                console.log('[OTP] Code changed:', value);
+                setCode(value);
+              }}
+              onComplete={(value) => {
+                console.log('[OTP] Code complete:', value);
+              }}
             >
               <InputOTPGroup className="gap-2">
                 <InputOTPSlot index={0} className="w-12 h-12 text-lg border rounded-md" />
@@ -81,8 +92,20 @@ export default function CustomVerify({ email, code, setCode, onVerify, error, lo
                 <InputOTPSlot index={5} className="w-12 h-12 text-lg border rounded-md" />
               </InputOTPGroup>
             </InputOTP>
+            
+            {/* Debug: Show current code value */}
+            {process.env.NODE_ENV === 'development' && (
+              <p className="text-xs text-gray-400">Debug: Code entered: {code || 'none'}</p>
+            )}
 
-            {error && <p className="text-sm text-red-500 text-center">{error}</p>}
+            {error && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg w-full">
+                <p className="text-sm text-red-600 text-center font-medium">{error}</p>
+                <p className="text-xs text-red-500 text-center mt-1">
+                  Make sure you entered the 6-digit code from your email correctly.
+                </p>
+              </div>
+            )}
 
             {/* Timer / Resend */}
             <div className="text-sm text-gray-600">

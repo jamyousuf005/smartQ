@@ -1,0 +1,316 @@
+import { useState } from 'react';
+import { motion } from 'motion/react';
+import { X } from 'lucide-react';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
+import { toast } from 'sonner';
+import { Doctor } from '../../data/mockData';
+import { doctorSchema } from '@/lib/schemas/doctor';
+
+interface AddDoctorDialogProps {
+  onClose: () => void;
+  onSave: (doctor: any) => void;
+  initialData?: any;
+}
+
+export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialogProps) {
+  const [formData, setFormData] = useState({
+    name: initialData?.name || '',
+    qualification: initialData?.qualification || '',
+    experience: initialData?.experience?.toString() || '',
+    specialization: initialData?.specialization || '',
+    consultationFee: initialData?.consultationFee?.toString() || '',
+    avgServiceDuration: initialData?.avgServiceDuration?.toString() || '',
+    startTime: initialData?.startTime || '',
+    endTime: initialData?.endTime || '',
+    maxTokensPerDay: initialData?.maxTokensPerDay?.toString() || ''
+  });
+
+  const [selectedDays, setSelectedDays] = useState<string[]>(initialData?.workingDays || []);
+
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  const toggleDay = (day: string) => {
+    setSelectedDays(prev =>
+      prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]
+    );
+  };
+
+  const [errors, setErrors] = useState<Partial<Record<keyof typeof formData | 'workingDays', string>>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(initialData?.image || null);
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setImageFile(file);
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setImagePreview(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    // Prepare data for validation
+    const submitData = {
+      ...formData,
+      workingDays: selectedDays
+    };
+
+    // Client-side validation
+    const result = doctorSchema.safeParse(submitData);
+    if (!result.success) {
+      const newErrors: Partial<Record<keyof typeof formData | 'workingDays', string>> = {};
+      result.error.issues.forEach(issue => {
+        const path = issue.path[0] as keyof typeof formData | 'workingDays';
+        newErrors[path] = issue.message;
+      });
+      setErrors(newErrors);
+      toast.error('Please fix the errors before proceeding');
+      return;
+    }
+
+    setErrors({});
+    setIsSubmitting(true);
+
+    try {
+      const serverFormData = new FormData();
+      serverFormData.append('data', JSON.stringify(result.data));
+      if (imageFile) {
+        serverFormData.append('image', imageFile);
+      }
+
+      if (initialData) {
+        const { updateDoctor } = await import('@/lib/actions/doctor.actions');
+        const response = await updateDoctor(initialData._id, serverFormData);
+
+        if (response.success) {
+          toast.success('Doctor updated successfully!');
+          onSave(response.data);
+        } else {
+          toast.error(response.error || 'Failed to update doctor');
+        }
+      } else {
+        const { addDoctor } = await import('@/lib/actions/doctor.actions');
+        const response = await addDoctor(serverFormData);
+
+        if (response.success) {
+          toast.success('Doctor added successfully!');
+          onSave(response.data);
+        } else {
+          toast.error(response.error || 'Failed to add doctor');
+        }
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error('An unexpected error occurred');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+      >
+        <div className="sticky top-0 bg-white border-b border-gray-200 p-6 flex items-center justify-between">
+          <h2 className="text-xl text-gray-900">{initialData ? 'Edit Doctor' : 'Add New Doctor'}</h2>
+          <button
+            onClick={onClose}
+            className="p-2 hover:bg-gray-100 rounded-xl transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          <div className="flex flex-col items-center justify-center mb-6">
+            <div className="relative w-24 h-24 rounded-full bg-gray-100 flex items-center justify-center overflow-hidden mb-2 border border-gray-200">
+              {imagePreview ? (
+                <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-gray-400 text-sm text-center">No<br/>Image</span>
+              )}
+            </div>
+            <Label htmlFor="image" className="cursor-pointer text-teal-600 hover:text-teal-700 text-sm font-medium">
+              {imagePreview ? 'Change Photo' : 'Upload Photo'}
+            </Label>
+            <Input 
+              id="image" 
+              type="file" 
+              accept="image/*" 
+              className="hidden" 
+              onChange={handleImageChange}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="name">Full Name *</Label>
+              <Input
+                id="name"
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                placeholder="Dr. John Doe"
+                className={errors.name ? 'border-red-500' : ''}
+                required
+              />
+              {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="qualification">Qualification *</Label>
+              <Input
+                id="qualification"
+                value={formData.qualification}
+                onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
+                placeholder="MBBS, FCPS"
+                className={errors.qualification ? 'border-red-500' : ''}
+                required
+              />
+              {errors.qualification && <p className="text-red-500 text-xs mt-1">{errors.qualification}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="specialization">Specialization *</Label>
+              <Input
+                id="specialization"
+                value={formData.specialization}
+                onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
+                placeholder="Cardiologist"
+                className={errors.specialization ? 'border-red-500' : ''}
+                required
+              />
+              {errors.specialization && <p className="text-red-500 text-xs mt-1">{errors.specialization}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="experience">Experience (years)</Label>
+              <Input
+                id="experience"
+                type="number"
+                value={formData.experience}
+                onChange={(e) => setFormData({ ...formData, experience: e.target.value })}
+                placeholder="10"
+                className={errors.experience ? 'border-red-500' : ''}
+              />
+              {errors.experience && <p className="text-red-500 text-xs mt-1">{errors.experience}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="fee">Consultation Fee (PKR)</Label>
+              <Input
+                id="fee"
+                type="number"
+                value={formData.consultationFee}
+                onChange={(e) => setFormData({ ...formData, consultationFee: e.target.value })}
+                placeholder="2000"
+                className={errors.consultationFee ? 'border-red-500' : ''}
+              />
+              {errors.consultationFee && <p className="text-red-500 text-xs mt-1">{errors.consultationFee}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="duration">Avg Service Duration (mins)</Label>
+              <Input
+                id="duration"
+                type="number"
+                value={formData.avgServiceDuration}
+                onChange={(e) => setFormData({ ...formData, avgServiceDuration: e.target.value })}
+                placeholder="15"
+                className={errors.avgServiceDuration ? 'border-red-500' : ''}
+              />
+              {errors.avgServiceDuration && <p className="text-red-500 text-xs mt-1">{errors.avgServiceDuration}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="startTime">Start Time</Label>
+              <Input
+                id="startTime"
+                type="time"
+                value={formData.startTime}
+                onChange={(e) => setFormData({ ...formData, startTime: e.target.value })}
+                className={errors.startTime ? 'border-red-500' : ''}
+              />
+              {errors.startTime && <p className="text-red-500 text-xs mt-1">{errors.startTime}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="endTime">End Time</Label>
+              <Input
+                id="endTime"
+                type="time"
+                value={formData.endTime}
+                onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
+                className={errors.endTime ? 'border-red-500' : ''}
+              />
+              {errors.endTime && <p className="text-red-500 text-xs mt-1">{errors.endTime}</p>}
+            </div>
+
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="maxTokens">Max Tokens Per Day</Label>
+              <Input
+                id="maxTokens"
+                type="number"
+                value={formData.maxTokensPerDay}
+                onChange={(e) => setFormData({ ...formData, maxTokensPerDay: e.target.value })}
+                placeholder="30"
+                className={errors.maxTokensPerDay ? 'border-red-500' : ''}
+              />
+              {errors.maxTokensPerDay && <p className="text-red-500 text-xs mt-1">{errors.maxTokensPerDay}</p>}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Working Days *</Label>
+            <div className="grid grid-cols-7 gap-2">
+              {days.map((day) => (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => toggleDay(day)}
+                  className={`h-12 rounded-xl text-sm transition-all ${
+                    selectedDays.includes(day)
+                      ? 'bg-teal-600 text-white'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {day}
+                </button>
+              ))}
+            </div>
+            {errors.workingDays && <p className="text-red-500 text-xs mt-1">{errors.workingDays}</p>}
+          </div>
+
+          <div className="flex gap-3 pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="flex-1"
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="flex-1 bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 text-white"
+            >
+              {isSubmitting ? 'Saving...' : initialData ? 'Save Changes' : 'Add Doctor'}
+            </Button>
+          </div>
+        </form>
+      </motion.div>
+    </div>
+  );
+}

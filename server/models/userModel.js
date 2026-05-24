@@ -8,7 +8,8 @@ const userSchema = new mongoose.Schema({
         enum: ["patient", "admin"],
         required: true
     },
-    email: { type: String, required: true, unique: true },
+    email: { type: String, required: false, sparse: true },
+    phone: { type: String, sparse: true },
     isAccountVerified: { type: Boolean, default: false }
 }, { timestamps: true });
 

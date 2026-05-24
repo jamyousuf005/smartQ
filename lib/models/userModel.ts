@@ -8,8 +8,10 @@ const userSchema = new mongoose.Schema({
         enum: ["patient", "admin"],
         required: true
     },
-    email: { type: String, required: true, unique: true },
-    isAccountVerified: { type: Boolean, default: false }
+    email: { type: String, required: false, sparse: true },
+    phone: { type: String, sparse: true },
+    isAccountVerified: { type: Boolean, default: false },
+    clinicId: { type: mongoose.Schema.Types.ObjectId, ref: 'clinic' }
 }, { timestamps: true });
 
 const userModel = mongoose.models.user || mongoose.model('user', userSchema);
