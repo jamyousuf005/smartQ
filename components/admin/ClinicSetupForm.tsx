@@ -446,18 +446,19 @@ export function ClinicSetupForm({ onComplete }: ClinicSetupFormProps) {
                     <Label>Working Days *</Label>
                     <div className="grid grid-cols-7 gap-2">
                       {days.map((day) => (
-                        <button
+                        <Button
                           key={day}
                           type="button"
+                          variant="outline"
                           onClick={() => toggleDay(day)}
                           className={`h-12 rounded-xl text-sm font-medium transition-all ${
                             formData.workingDays.includes(day)
-                              ? 'bg-teal-600 text-white shadow-md'
-                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                              ? 'bg-teal-600 text-white shadow-md hover:bg-teal-700 hover:text-white border-transparent'
+                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200 border-transparent'
                           }`}
                         >
                           {day}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                     {errors.workingDays && <p className="text-red-500 text-xs mt-1">{errors.workingDays}</p>}

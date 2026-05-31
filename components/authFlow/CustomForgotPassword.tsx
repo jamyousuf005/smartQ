@@ -96,13 +96,14 @@ export default function CustomForgotPassword({ onBack }: { onBack: () => void })
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md relative"
       >
-        <button
+        <Button
+            variant="ghost"
             onClick={successfulCreation ? () => setSuccessfulCreation(false) : onBack}
             className="absolute -top-12 left-0 flex items-center text-gray-500 hover:text-gray-900 transition-colors"
         >
             <ArrowLeft className="w-5 h-5 mr-2" />
             Back
-        </button>
+        </Button>
 
         {/* Heading */}
         <div className="text-center mb-8">
@@ -184,13 +185,15 @@ export default function CustomForgotPassword({ onBack }: { onBack: () => void })
                       onChange={(e) => setPassword(e.target.value)}
                       required
                     />
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
                       {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -208,13 +211,15 @@ export default function CustomForgotPassword({ onBack }: { onBack: () => void })
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       required
                     />
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       type="button"
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
                       {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>

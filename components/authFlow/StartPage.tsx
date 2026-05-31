@@ -350,9 +350,13 @@ function AuthLanding({ onSignUp, onSignIn, onGoogleSignIn, onAdminClick }: { onS
             </Button>
 
             <div className="mt-8 text-center pt-4">
-              <button onClick={onAdminClick} className="text-sm text-teal-600 hover:text-teal-700 font-medium hover:underline">
+              <Button
+                variant="link"
+                onClick={onAdminClick}
+                className="text-sm text-teal-600 hover:text-teal-700 font-medium hover:underline px-0"
+              >
                 I'm an Admin / Receptionist →
-              </button>
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -365,13 +369,14 @@ function AdminAuthLanding({ onSignIn, onSignUp, onGoogleSignIn, onBack, error }:
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
-        <button
+        <Button
+          variant="ghost"
           onClick={onBack}
           className="mb-4 flex items-center text-gray-500 hover:text-gray-900 transition-colors"
         >
           <ArrowLeft className="w-5 h-5 mr-2" />
           Back
-        </button>
+        </Button>
 
         {error && (
           <motion.div
@@ -419,9 +424,13 @@ function AdminAuthLanding({ onSignIn, onSignUp, onGoogleSignIn, onBack, error }:
             </Button>
 
             <div className="mt-6 text-center pt-2">
-              <button onClick={onBack} className="text-sm text-gray-500 hover:text-gray-700 font-medium hover:underline">
+              <Button
+                variant="link"
+                onClick={onBack}
+                className="text-sm text-gray-500 hover:text-gray-700 font-medium hover:underline px-0"
+              >
                 ← I&apos;m a patient
-              </button>
+              </Button>
             </div>
           </CardContent>
         </Card>

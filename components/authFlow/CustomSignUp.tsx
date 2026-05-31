@@ -162,13 +162,14 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
             className="w-full max-w-md relative"
           >
             {onBack && (
-              <button
+              <Button
+                variant="ghost"
                 onClick={onBack}
                 className="mb-3 flex items-center text-gray-500 hover:text-gray-900 transition-colors"
               >
                 <ArrowLeft className="w-5 h-5 mr-2" />
                 Back
-              </button>
+              </Button>
             )}
 
             {/* Heading */}
@@ -236,13 +237,15 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
                       onFocus={() => setShowRequirements(true)}
                       required
                     />
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
                       {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                    </button>
+                    </Button>
                   </div>
                   
                   {/* Password Strength Indicator */}
@@ -306,13 +309,15 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       required
                     />
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       type="button"
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
                       {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -373,13 +378,14 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
               {/* Sign in link */}
               <p className="text-center text-sm text-gray-600 mt-6">
                 Already have an account?{' '}
-                <button
+                <Button
+                  variant="link"
                   type="button"
                   onClick={onSignInClick}
-                  className="text-teal-600 hover:text-teal-700 font-medium"
+                  className="text-teal-600 hover:text-teal-700 font-medium px-1 h-auto"
                 >
                   Sign In
-                </button>
+                </Button>
               </p>
             </div>
           </motion.div>

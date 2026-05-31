@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'motion/react';
 import { useUser } from '@clerk/nextjs';
 import { 
@@ -81,31 +82,33 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
-              <button
+              <Button
                 key={item.id}
+                variant="ghost"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
+                className={`w-full flex items-center justify-start gap-3 px-4 py-6 rounded-xl transition-all h-auto ${
                   isActive
-                    ? 'bg-gradient-to-r from-teal-500 to-teal-600 text-white shadow-md'
+                    ? 'bg-gradient-to-r from-teal-500 to-teal-600 text-white shadow-md hover:text-white'
                     : 'text-gray-700 hover:bg-gray-100'
                 }`}
               >
                 <Icon className="w-5 h-5" />
                 <span>{item.label}</span>
-              </button>
+              </Button>
             );
           })}
         </nav>
 
         {/* Logout */}
         <div className="p-4 border-t border-gray-200">
-          <button
+          <Button
+            variant="ghost"
             onClick={onLogout}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-600 hover:bg-red-50 transition-all"
+            className="w-full flex items-center justify-start gap-3 px-4 py-6 rounded-xl text-red-600 hover:bg-red-50 hover:text-red-700 transition-all h-auto"
           >
             <LogOut className="w-5 h-5" />
             <span>Logout</span>
-          </button>
+          </Button>
         </div>
       </motion.aside>
 
@@ -115,12 +118,14 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
         <header className="bg-white border-b border-gray-200 p-4 sticky top-0 z-10">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={() => setSidebarOpen(!sidebarOpen)}
-                className="p-2 hover:bg-gray-100 rounded-xl transition-colors"
+                className="hover:bg-gray-100 rounded-xl transition-colors"
               >
                 {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-              </button>
+              </Button>
               <div>
                 <h2 className="text-xl text-gray-900">
                   {menuItems.find(m => m.id === activeTab)?.label}

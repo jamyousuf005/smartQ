@@ -110,13 +110,14 @@ export default function CustomVerify({ email, code, setCode, onVerify, error, lo
             {/* Timer / Resend */}
             <div className="text-sm text-gray-600">
               {canResend ? (
-                <button
+                <Button
+                  variant="link"
                   type="button"
                   onClick={handleResend}
-                  className="text-teal-600 hover:text-teal-700 font-medium"
+                  className="text-teal-600 hover:text-teal-700 font-medium px-1 h-auto"
                 >
                   Resend code
-                </button>
+                </Button>
               ) : (
                 <span>
                   Resend code in{' '}

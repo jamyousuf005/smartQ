@@ -124,12 +124,14 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
       >
         <div className="sticky top-0 bg-white border-b border-gray-200 p-6 flex items-center justify-between">
           <h2 className="text-xl text-gray-900">{initialData ? 'Edit Doctor' : 'Add New Doctor'}</h2>
-          <button
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={onClose}
-            className="p-2 hover:bg-gray-100 rounded-xl transition-colors"
+            className="hover:bg-gray-100 rounded-xl transition-colors"
           >
             <X className="w-5 h-5" />
-          </button>
+          </Button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
@@ -274,18 +276,19 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
             <Label>Working Days *</Label>
             <div className="grid grid-cols-7 gap-2">
               {days.map((day) => (
-                <button
+                <Button
                   key={day}
                   type="button"
+                  variant="outline"
                   onClick={() => toggleDay(day)}
                   className={`h-12 rounded-xl text-sm transition-all ${
                     selectedDays.includes(day)
-                      ? 'bg-teal-600 text-white'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      ? 'bg-teal-600 text-white border-transparent hover:bg-teal-700 hover:text-white'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200 border-transparent'
                   }`}
                 >
                   {day}
-                </button>
+                </Button>
               ))}
             </div>
             {errors.workingDays && <p className="text-red-500 text-xs mt-1">{errors.workingDays}</p>}
