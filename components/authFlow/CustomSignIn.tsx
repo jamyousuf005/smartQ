@@ -151,7 +151,6 @@ export default function CustomSignIn({ onSignUpClick, onForgotPasswordClick, onB
             </div>
 
             {error && <p className="text-sm text-red-500 text-center">{error}</p>}
-            <div id="clerk-captcha"></div>
 
             {/* Submit button */}
             <Button

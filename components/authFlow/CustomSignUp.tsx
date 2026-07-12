@@ -331,7 +331,6 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
                     )}
                   </div>
                 )}
-                <div id="clerk-captcha" />
 
                 {/* Submit button */}
                 <Button

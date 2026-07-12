@@ -1,6 +1,20 @@
 import { UserButton } from "@clerk/nextjs";
+import { currentUser } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
+import connectDB from "@/lib/mongodb";
+import userModel from "@/lib/models/userModel";
 
-export default function PatientHome() {
+export default async function PatientHome() {
+  const clerkUser = await currentUser();
+  if (!clerkUser) redirect("/");
+
+  await connectDB();
+  const dbUser = await userModel.findOne({ clerkId: clerkUser.id });
+
+  if (!dbUser || dbUser.role !== "patient") {
+    redirect("/admin/dashboard");
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 p-8">
       <div className="max-w-4xl mx-auto space-y-6">

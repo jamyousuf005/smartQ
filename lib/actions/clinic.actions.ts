@@ -87,7 +87,7 @@ export async function getClinicDetails() {
       return null;
     }
 
-    // Since we populated clinicId, it contains the clinic document
+  // Since we populated clinicId, it contains the clinic document
     return JSON.parse(JSON.stringify(dbUser.clinicId));
   } catch (error) {
     console.error('Error fetching clinic details:', error);

@@ -31,6 +31,7 @@ export default function RootLayout({
           className={`${geistSans.variable} ${geistMono.variable} antialiased`}
         >
           {children}
+          <div id="clerk-captcha"></div>
         </body>
       </html>
     </ClerkProvider>
