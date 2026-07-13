@@ -31,20 +31,35 @@ export default function StartPage() {
       const params = new URLSearchParams(window.location.search);
       const stepParam = params.get('step') as FlowStep;
       const errorParam = params.get('error');
+      
+      const savedStep = sessionStorage.getItem('clinicq_auth_step') as FlowStep;
+
       if (stepParam) {
         setStep(stepParam);
+        sessionStorage.setItem('clinicq_auth_step', stepParam);
+      } else if (savedStep) {
+        setStep(savedStep);
       }
+
       if (errorParam === 'role_mismatch') {
-        setAuthError('This account is registered as a patient. Please use a different email for admin access, or contact an administrator to upgrade your role.');
+        setAuthError('Please use a different email for admin access, or contact an administrator to upgrade your role.');
       } else if (errorParam === 'sync_failed') {
         setAuthError('Something went wrong while setting up your account. Please try again.');
       }
+      
       // Clean URL params after reading
       if (stepParam || errorParam) {
         window.history.replaceState({}, '', '/');
       }
     }
   }, []);
+
+  // Save step to sessionStorage whenever it changes
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem('clinicq_auth_step', step);
+    }
+  }, [step]);
 
   // Handle redirect if already signed in
   useEffect(() => {
