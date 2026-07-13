@@ -9,8 +9,11 @@ import { NextResponse } from 'next/server';
  * @swagger
  * /api/webhook/clerk:
  *   post:
- *     summary: Clerk Webhook Handler
- *     description: Endpoint to handle Clerk webhooks for user creation, update, and deletion events. It verifies the Svix signature and synchronizes the Clerk user with the local MongoDB database.
+ *     summary: (AUTOMATIC) Clerk Webhook Handler
+ *     description: >
+ *       **MOBILE DEVELOPERS DO NOT CALL THIS.**
+ *       This endpoint is automatically called by Clerk's servers behind the scenes the moment a user signs up or updates their profile. 
+ *       It acts as a messenger, telling the Next.js backend to save the new Clerk user into the local MongoDB database.
  *     tags:
  *       - Webhook
  *     requestBody:

@@ -6,8 +6,11 @@ import userModel from '@/lib/models/userModel';
  * @swagger
  * /api/user/sync:
  *   post:
- *     summary: Synchronize User from Frontend
- *     description: Synchronizes user details (such as role selection) from the frontend right after authentication. Resolves race conditions between Clerk webhooks and the initial user sign-up flow, including role upgrades from patient to admin.
+ *     summary: (MANUAL) Synchronize User Role
+ *     description: >
+ *       **MOBILE DEVELOPERS MUST CALL THIS ONCE AFTER LOGIN/SIGNUP.**
+ *       After the user successfully authenticates using the Clerk Mobile SDK, the mobile app should call this endpoint. 
+ *       It ensures that the user's specific role (e.g., "patient" or "admin") is properly recorded and synchronized in the MongoDB database.
  *     tags:
  *       - User
  *     requestBody:
