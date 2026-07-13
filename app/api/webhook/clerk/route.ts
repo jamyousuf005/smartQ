@@ -5,6 +5,41 @@ import connectDB from '@/lib/mongodb';
 import userModel from '@/lib/models/userModel';
 import { NextResponse } from 'next/server';
 
+/**
+ * @swagger
+ * /api/webhook/clerk:
+ *   post:
+ *     summary: Clerk Webhook Handler
+ *     description: Endpoint to handle Clerk webhooks for user creation, update, and deletion events. It verifies the Svix signature and synchronizes the Clerk user with the local MongoDB database.
+ *     tags:
+ *       - Webhook
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             description: The Clerk webhook event payload
+ *     responses:
+ *       200:
+ *         description: Webhook received successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 message:
+ *                   type: string
+ *       400:
+ *         description: Bad request, missing svix headers or invalid signature
+ *         content:
+ *           text/plain:
+ *             schema:
+ *               type: string
+ *               example: Error occured -- no svix headers
+ */
 export async function POST(req: Request) {
   // You can find this in the Clerk Dashboard -> Webhooks -> choose the webhook
   const WEBHOOK_SECRET = process.env.CLERK_WEBHOOK_SECRET;

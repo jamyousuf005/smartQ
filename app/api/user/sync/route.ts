@@ -2,6 +2,85 @@ import { NextResponse } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import userModel from '@/lib/models/userModel';
 
+/**
+ * @swagger
+ * /api/user/sync:
+ *   post:
+ *     summary: Synchronize User from Frontend
+ *     description: Synchronizes user details (such as role selection) from the frontend right after authentication. Resolves race conditions between Clerk webhooks and the initial user sign-up flow, including role upgrades from patient to admin.
+ *     tags:
+ *       - User
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - clerkId
+ *               - name
+ *               - email
+ *               - role
+ *             properties:
+ *               clerkId:
+ *                 type: string
+ *                 description: Clerk User ID
+ *               name:
+ *                 type: string
+ *                 description: Full name of the user
+ *               email:
+ *                 type: string
+ *                 description: User email address
+ *               role:
+ *                 type: string
+ *                 description: User role (e.g., patient, admin)
+ *     responses:
+ *       200:
+ *         description: User synchronized successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 user:
+ *                   type: object
+ *                   description: The synchronized user record
+ *       400:
+ *         description: Missing required fields
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *       403:
+ *         description: Role mismatch (e.g. existing patient attempting to access as admin)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 error:
+ *                   type: string
+ *                 message:
+ *                   type: string
+ *       500:
+ *         description: Internal Server Error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *                 details:
+ *                   type: string
+ */
 export async function POST(req: Request) {
   try {
     const body = await req.json();
