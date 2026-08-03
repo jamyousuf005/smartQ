@@ -9,14 +9,14 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@clerk/nextjs": "^6.38.1",
     "@radix-ui/react-label": "^2.1.8",
+    "@supabase/ssr": "^0.12.4",
+    "@supabase/supabase-js": "^2.112.0",
     "class-variance-authority": "^0.7.1",
     "cloudinary": "^2.10.0",
     "clsx": "^2.1.1",
     "input-otp": "^1.4.2",
     "lucide-react": "^1.16.0",
-    "mongoose": "^9.6.2",
     "motion": "^12.38.0",
     "next": "16.1.6",
     "next-swagger-doc": "^0.4.1",

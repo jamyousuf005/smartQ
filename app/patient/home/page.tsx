@@ -1,17 +1,19 @@
-import { UserButton } from "@clerk/nextjs";
-import { currentUser } from "@clerk/nextjs/server";
+import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import connectDB from "@/lib/mongodb";
-import userModel from "@/lib/models/userModel";
 
 export default async function PatientHome() {
-  const clerkUser = await currentUser();
-  if (!clerkUser) redirect("/");
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/");
 
-  await connectDB();
-  const dbUser = await userModel.findOne({ clerkId: clerkUser.id });
+  const { data: dbUser } = await supabase.from('profiles').select('*').eq('id', user.id).single();
 
-  if (!dbUser || dbUser.role !== "patient") {
+  if (!dbUser) {
+    await supabase.auth.signOut();
+    redirect("/?error=sync_failed");
+  }
+
+  if (dbUser.role !== "patient") {
     redirect("/admin/dashboard");
   }
 
@@ -23,7 +25,16 @@ export default async function PatientHome() {
             <h1 className="text-2xl font-bold text-gray-900">Patient Dashboard</h1>
             <p className="text-gray-500">Welcome to ClinicQ</p>
           </div>
-          <UserButton afterSignOutUrl="/" />
+          <form action={async () => {
+            "use server";
+            const supabaseClient = await createClient();
+            await supabaseClient.auth.signOut();
+            redirect("/");
+          }}>
+            <button type="submit" className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200">
+              Sign Out
+            </button>
+          </form>
         </header>
 
         <div className="bg-white p-8 rounded-2xl shadow-sm text-center space-y-4">

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useClerk } from '@clerk/nextjs';
+import { createClient } from '@/lib/supabase/client';
 import { AdminDashboard } from '@/components/admin/AdminDashboard';
 import { ClinicSetupForm } from '@/components/admin/ClinicSetupForm';
 
@@ -13,13 +13,13 @@ interface AdminDashboardClientProps {
 
 export function AdminDashboardClient({ isInitiallySetup, initialClinicData }: AdminDashboardClientProps) {
   const router = useRouter();
-  const { signOut } = useClerk();
+  const supabase = createClient();
   
   const [isSetupComplete, setIsSetupComplete] = useState(isInitiallySetup);
   const [clinicData, setClinicData] = useState(initialClinicData);
 
   const handleLogout = async () => {
-    await signOut();
+    await supabase.auth.signOut();
     router.push('/');
   };
 

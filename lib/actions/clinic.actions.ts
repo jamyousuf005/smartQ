@@ -1,45 +1,59 @@
 'use server';
 
 import { z } from 'zod';
-import { auth } from '@clerk/nextjs/server';
+import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
-import connectDB from '../mongodb';
-import clinicModel from '../models/clinicModel';
-import userModel from '../models/userModel';
 import { clinicSchema, type ClinicFormData } from '../schemas/clinic';
 
 export async function createClinic(data: ClinicFormData) {
   try {
-    const { userId: clerkId } = await auth();
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
     
-    if (!clerkId) {
+    if (!user) {
       return { success: false, error: 'Unauthorized' };
     }
 
-    // Validate using Zod
     const validatedData = clinicSchema.parse(data);
 
-    await connectDB();
+    // Insert clinic
+    const { data: newClinic, error: clinicError } = await supabase
+      .from('clinics')
+      .insert([{
+        owner_id: user.id,
+        clinic_name: validatedData.clinicName,
+        tagline: validatedData.tagline,
+        description: validatedData.description,
+        address: validatedData.address,
+        city: validatedData.city,
+        state: validatedData.state,
+        zip_code: validatedData.zipCode,
+        phone: validatedData.phone,
+        email: validatedData.email,
+        website: validatedData.website,
+        open_time: validatedData.openTime,
+        close_time: validatedData.closeTime,
+        working_days: validatedData.workingDays,
+        specialties: validatedData.specialties,
+        facilities: validatedData.facilities,
+        emergency_services: validatedData.emergencyServices
+      }])
+      .select()
+      .single();
 
-    // Get the user from our DB
-    const dbUser = await userModel.findOne({ clerkId });
-    if (!dbUser) {
-      return { success: false, error: 'User not found in database' };
-    }
+    if (clinicError) throw clinicError;
 
-    // Create the clinic
-    const newClinic = await clinicModel.create({
-      ...validatedData,
-      ownerId: dbUser._id
-    });
+    // Update profile
+    const { error: profileError } = await supabase
+      .from('profiles')
+      .update({ clinic_id: newClinic.id })
+      .eq('id', user.id);
 
-    // Link clinic to the user
-    dbUser.clinicId = newClinic._id;
-    await dbUser.save();
+    if (profileError) throw profileError;
 
     revalidatePath('/admin/dashboard');
 
-    return { success: true, data: JSON.parse(JSON.stringify(newClinic)) };
+    return { success: true, data: newClinic };
   } catch (error: any) {
     console.error('Error creating clinic:', error);
     if (error instanceof z.ZodError) {
@@ -52,20 +66,20 @@ export async function createClinic(data: ClinicFormData) {
 
 export async function getClinicSetupStatus() {
   try {
-    const { userId: clerkId } = await auth();
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
     
-    if (!clerkId) {
+    if (!user) {
       return false;
     }
 
-    await connectDB();
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('clinic_id')
+      .eq('id', user.id)
+      .single();
 
-    const dbUser = await userModel.findOne({ clerkId });
-    if (!dbUser) {
-      return false;
-    }
-
-    return !!dbUser.clinicId;
+    return !!profile?.clinic_id;
   } catch (error) {
     console.error('Error checking clinic setup status:', error);
     return false;
@@ -74,21 +88,51 @@ export async function getClinicSetupStatus() {
 
 export async function getClinicDetails() {
   try {
-    const { userId: clerkId } = await auth();
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
     
-    if (!clerkId) {
+    if (!user) {
       return null;
     }
 
-    await connectDB();
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('clinic_id')
+      .eq('id', user.id)
+      .single();
 
-    const dbUser = await userModel.findOne({ clerkId }).populate('clinicId');
-    if (!dbUser || !dbUser.clinicId) {
+    if (!profile || !profile.clinic_id) {
       return null;
     }
 
-  // Since we populated clinicId, it contains the clinic document
-    return JSON.parse(JSON.stringify(dbUser.clinicId));
+    const { data: clinic } = await supabase
+      .from('clinics')
+      .select('*')
+      .eq('id', profile.clinic_id)
+      .single();
+
+    if (!clinic) return null;
+
+    // Map snake_case from DB to camelCase for UI compatibility
+    return {
+      id: clinic.id,
+      clinicName: clinic.clinic_name,
+      tagline: clinic.tagline,
+      description: clinic.description,
+      address: clinic.address,
+      city: clinic.city,
+      state: clinic.state,
+      zipCode: clinic.zip_code,
+      phone: clinic.phone,
+      email: clinic.email,
+      website: clinic.website,
+      openTime: clinic.open_time,
+      closeTime: clinic.close_time,
+      workingDays: clinic.working_days,
+      specialties: clinic.specialties,
+      facilities: clinic.facilities,
+      emergencyServices: clinic.emergency_services
+    };
   } catch (error) {
     console.error('Error fetching clinic details:', error);
     return null;

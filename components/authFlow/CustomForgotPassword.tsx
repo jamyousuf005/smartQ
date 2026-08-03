@@ -1,6 +1,6 @@
 "use client";
 
-import { useSignIn } from "@clerk/nextjs";
+import { createClient } from '@/lib/supabase/client';
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from 'motion/react';
@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/input-otp';
 
 export default function CustomForgotPassword({ onBack }: { onBack: () => void }) {
-  const { isLoaded, signIn, setActive } = useSignIn();
+  const supabase = createClient();
   const router = useRouter();
 
   const [email, setEmail] = useState("");
@@ -32,19 +32,16 @@ export default function CustomForgotPassword({ onBack }: { onBack: () => void })
   // Step 1: Request OTP
   async function handleSendCode(e: React.FormEvent) {
     e.preventDefault();
-    if (!isLoaded || !signIn) return;
 
     setIsLoading(true);
     setError("");
 
     try {
-      await signIn.create({
-        strategy: "reset_password_email_code",
-        identifier: email,
-      });
+      const { error } = await supabase.auth.resetPasswordForEmail(email);
+      if (error) throw error;
       setSuccessfulCreation(true);
     } catch (err: any) {
-      setError(err.errors[0]?.message || "Failed to send reset code. Check your email.");
+      setError(err.message || "Failed to send reset code. Check your email.");
     } finally {
       setIsLoading(false);
     }
@@ -53,7 +50,6 @@ export default function CustomForgotPassword({ onBack }: { onBack: () => void })
   // Step 2: Verify OTP and Reset Password
   async function handleResetPassword(e: React.FormEvent) {
     e.preventDefault();
-    if (!isLoaded || !signIn || !setActive) return;
 
     if (password !== confirmPassword) {
       setError("Passwords do not match");
@@ -68,26 +64,29 @@ export default function CustomForgotPassword({ onBack }: { onBack: () => void })
     setError("");
 
     try {
-      const result = await signIn.attemptFirstFactor({
-        strategy: "reset_password_email_code",
-        code,
-        password,
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        email,
+        token: code,
+        type: 'recovery'
       });
 
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
-        router.push("/auth-callback");
-      } else {
-        setError("Something went wrong. Please try again.");
-      }
+      if (verifyError) throw verifyError;
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: password
+      });
+
+      if (updateError) throw updateError;
+      
+      router.push("/auth-callback");
     } catch (err: any) {
-      setError(err.errors[0]?.message || "Verification failed");
+      setError(err.message || "Verification failed");
     } finally {
       setIsLoading(false);
     }
   }
 
-  if (!isLoaded) return null;
+
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">

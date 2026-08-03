@@ -9,10 +9,10 @@ import {
   InputOTPGroup,
   InputOTPSlot,
 } from '@/components/ui/input-otp';
-import { useSignUp } from "@clerk/nextjs";
+import { createClient } from '@/lib/supabase/client';
 
 export default function CustomVerify({ email, code, setCode, onVerify, error, loading, onChangeEmail }: any) {
-  const { isLoaded, signUp } = useSignUp();
+  const supabase = createClient();
   const [timer, setTimer] = useState(59);
   const [canResend, setCanResend] = useState(false);
 
@@ -28,19 +28,19 @@ export default function CustomVerify({ email, code, setCode, onVerify, error, lo
   }, [timer]);
 
   const handleResend = async () => {
-    if (!isLoaded || !signUp) return;
     try {
       console.log('[RESEND] Requesting new verification code...');
-      await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+      await supabase.auth.resend({
+        type: 'signup',
+        email
+      });
       console.log('[RESEND] New code sent successfully');
       setTimer(59);
       setCanResend(false);
       setCode('');
-      // Clear any previous errors
     } catch (err: any) {
       console.error('[RESEND] Error resending code:', err);
-      const errorMessage = err.errors?.[0]?.message || 'Failed to resend code. Please try again.';
-      alert(errorMessage);
+      alert(err.message || 'Failed to resend code. Please try again.');
     }
   };
 

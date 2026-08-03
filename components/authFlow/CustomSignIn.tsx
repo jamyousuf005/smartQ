@@ -1,6 +1,6 @@
 "use client";
 
-import { useSignIn, useUser } from "@clerk/nextjs";
+import { createClient } from "@/lib/supabase/client";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from 'motion/react';
@@ -10,8 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Mail, Lock, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 
 export default function CustomSignIn({ onSignUpClick, onForgotPasswordClick, onBack }: { onSignUpClick?: () => void; onForgotPasswordClick?: () => void; onBack?: () => void }) {
-  const { isLoaded: isSignInLoaded, signIn, setActive } = useSignIn();
-  const { isLoaded: isUserLoaded, isSignedIn } = useUser();
+  const supabase = createClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -20,48 +19,50 @@ export default function CustomSignIn({ onSignUpClick, onForgotPasswordClick, onB
   const router = useRouter();
 
   useEffect(() => {
-    if (isUserLoaded && isSignedIn) {
-      router.push('/auth-callback');
-    }
-  }, [isUserLoaded, isSignedIn, router]);
-
-  if (!isSignInLoaded || !isUserLoaded) return null;
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (user) {
+        router.push('/auth-callback');
+      }
+    });
+  }, [router, supabase]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!isSignInLoaded || !signIn || !setActive) return;
-
     setIsLoading(true);
     setError("");
 
     try {
-      const result = await signIn.create({
-        identifier: email,
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
         password,
       });
 
-      if (result.status === "complete") {
-        await setActive({ session: result.createdSessionId });
+      if (error) {
+        setError(error.message || String(error));
+      } else if (data.session) {
         router.push("/auth-callback");
       } else {
-        console.log(result);
-        setError("Something went wrong. Please check your credentials.");
+        setError("Please verify your email address before signing in.");
       }
     } catch (err: any) {
-      setError(err.errors[0]?.message || "Failed to sign in");
+      const errorMsg = err instanceof Error ? err.toString() : (typeof err === 'object' ? JSON.stringify(err) : String(err));
+      setError(err?.message || errorMsg || "Failed to sign in");
     } finally {
       setIsLoading(false);
     }
   }
 
-  const signInWithGoogle = () => {
-    if (!isSignInLoaded || !signIn) return;
-
-    signIn.authenticateWithRedirect({
-      strategy: "oauth_google",
-      redirectUrl: "/sso-callback",
-      redirectUrlComplete: "/auth-callback",
+  const signInWithGoogle = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth-callback`,
+      }
     });
+
+    if (error) {
+      setError(error.message);
+    }
   };
 
   return (

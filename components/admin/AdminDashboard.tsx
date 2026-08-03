@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'motion/react';
-import { useUser } from '@clerk/nextjs';
+import { createClient } from '@/lib/supabase/client';
+import { useEffect } from 'react';
 import { 
   LayoutDashboard, 
   Users, 
@@ -31,14 +32,17 @@ type TabType = 'dashboard' | 'doctors' | 'queue' | 'live-display' | 'settings';
 export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<TabType>('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const { user } = useUser();
+  const [user, setUser] = useState<any>(null);
+  const supabase = createClient();
 
-  const fullName = user?.fullName || 'Administrator';
-  const initials = user?.firstName && user?.lastName 
-    ? `${user.firstName[0]}${user.lastName[0]}`.toUpperCase() 
-    : user?.firstName 
-      ? user.firstName.substring(0, 2).toUpperCase()
-      : 'AD';
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      setUser(data.user);
+    });
+  }, [supabase]);
+
+  const fullName = user?.user_metadata?.name || 'Administrator';
+  const initials = fullName.substring(0, 2).toUpperCase();
 
   const menuItems = [
     { id: 'dashboard' as TabType, icon: LayoutDashboard, label: 'Dashboard' },

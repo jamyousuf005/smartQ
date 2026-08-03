@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useUser, useSignIn } from '@clerk/nextjs';
+import { createClient } from '@/lib/supabase/client';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ArrowRight, Heart, Calendar, Users, Smile, Sparkles, Shield } from 'lucide-react';
 
@@ -19,8 +19,16 @@ type FlowStep = 'splash' | 'slides' | 'name-entry' | 'hello' | 'auth-landing' | 
 // Component: StartPage (Main Orchestrator)
 export default function StartPage() {
   const router = useRouter();
-  const { isLoaded, isSignedIn } = useUser();
-  const { signIn, isLoaded: isSignInLoaded } = useSignIn();
+  const supabase = createClient();
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [isSignedIn, setIsSignedIn] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      setIsLoaded(true);
+      if (user) setIsSignedIn(true);
+    });
+  }, [supabase]);
 
   const [step, setStep] = useState<FlowStep>('splash');
   const [userName, setUserName] = useState('');
@@ -33,12 +41,15 @@ export default function StartPage() {
       const errorParam = params.get('error');
       
       const savedStep = sessionStorage.getItem('clinicq_auth_step') as FlowStep;
+      const hasSeenOnboarding = localStorage.getItem('hasSeenOnboarding');
 
       if (stepParam) {
         setStep(stepParam);
         sessionStorage.setItem('clinicq_auth_step', stepParam);
-      } else if (savedStep) {
+      } else if (savedStep && !['splash', 'slides', 'name-entry', 'hello'].includes(savedStep)) {
         setStep(savedStep);
+      } else if (hasSeenOnboarding === 'true') {
+        setStep('sign-in');
       }
 
       if (errorParam === 'role_mismatch') {
@@ -58,6 +69,9 @@ export default function StartPage() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       sessionStorage.setItem('clinicq_auth_step', step);
+      if (['auth-landing', 'sign-in', 'sign-up', 'admin-auth-landing'].includes(step)) {
+        localStorage.setItem('hasSeenOnboarding', 'true');
+      }
     }
   }, [step]);
 
@@ -76,14 +90,15 @@ export default function StartPage() {
     );
   }
 
-  const handleRoleSelection = (role: 'patient' | 'admin', action: 'sign-in' | 'sign-up' | 'google') => {
+  const handleRoleSelection = async (role: 'patient' | 'admin', action: 'sign-in' | 'sign-up' | 'google') => {
     localStorage.setItem('selectedRole', role);
 
-    if (action === 'google' && isSignInLoaded && signIn) {
-      signIn.authenticateWithRedirect({
-        strategy: "oauth_google",
-        redirectUrl: "/sso-callback",
-        redirectUrlComplete: "/auth-callback",
+    if (action === 'google') {
+      await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/auth-callback`,
+        }
       });
       return;
     }
