@@ -26,6 +26,13 @@ export default function AuthCallback() {
             .single();
 
           if (profileError || !profile) {
+            if (profileError?.code === 'PGRST116') {
+              // The trigger failed to create the profile, or the profile was deleted manually.
+              // Instead of looping, we must clear the broken session immediately.
+              await supabase.auth.signOut();
+              router.push('/?error=sync_failed');
+              return;
+            }
             attempts++;
             if (attempts >= 5) {
               await supabase.auth.signOut();
@@ -36,7 +43,20 @@ export default function AuthCallback() {
             continue;
           }
 
-          const role = profile.role;
+          let role = profile.role;
+          const selectedRole = localStorage.getItem('selectedRole');
+
+          if (selectedRole && role !== selectedRole) {
+            const { error: updateError } = await supabase
+              .from('profiles')
+              .update({ role: selectedRole })
+              .eq('id', user.id);
+
+            if (!updateError) {
+              role = selectedRole;
+            }
+          }
+
           localStorage.setItem('userRole', role);
           localStorage.removeItem('selectedRole');
 
@@ -68,7 +88,7 @@ export default function AuthCallback() {
           </div>
           <h2 className="text-xl font-bold text-gray-900 mb-2">Something went wrong</h2>
           <p className="text-gray-600 mb-4">{error}</p>
-          <button 
+          <button
             onClick={() => window.location.href = '/'}
             className="w-full py-3 bg-teal-600 text-white rounded-xl font-medium hover:bg-teal-700 transition-colors"
           >
