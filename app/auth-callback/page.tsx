@@ -43,18 +43,15 @@ export default function AuthCallback() {
             continue;
           }
 
-          let role = profile.role;
+          const role = profile.role;
           const selectedRole = localStorage.getItem('selectedRole');
 
+          // Strict Security Check: If a registered user tries to log in under a different portal role, block access
           if (selectedRole && role !== selectedRole) {
-            const { error: updateError } = await supabase
-              .from('profiles')
-              .update({ role: selectedRole })
-              .eq('id', user.id);
-
-            if (!updateError) {
-              role = selectedRole;
-            }
+            localStorage.removeItem('selectedRole');
+            await supabase.auth.signOut();
+            router.push('/?error=role_mismatch');
+            return;
           }
 
           localStorage.setItem('userRole', role);
