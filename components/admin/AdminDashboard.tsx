@@ -58,30 +58,30 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
       <motion.aside
         initial={{ x: 0 }}
         animate={{ x: sidebarOpen ? 0 : -280 }}
-        className="w-72 bg-white border-r border-gray-200 fixed h-full z-20 flex flex-col shadow-lg"
+        className="w-72 bg-white border-r border-gray-200 fixed inset-y-0 left-0 h-screen z-20 flex flex-col shadow-lg"
       >
         {/* Logo */}
-        <div className="p-6 border-b border-gray-200">
+        <div className="p-5 border-b border-gray-200 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gradient-to-br from-teal-500 to-blue-600 rounded-xl flex items-center justify-center">
+            <div className="w-10 h-10 bg-gradient-to-br from-teal-500 to-blue-600 rounded-xl flex items-center justify-center shrink-0">
               <Calendar className="w-6 h-6 text-white" />
             </div>
-            <div>
-              <h1 className="text-lg text-gray-900 truncate max-w-[150px]">{clinicData?.clinicName || 'Smart Clinic'}</h1>
-              <p className="text-xs text-gray-500">Admin Portal</p>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-lg font-bold text-gray-900 truncate">{clinicData?.clinicName || 'Smart Clinic'}</h1>
+              <p className="text-xs text-gray-500 truncate">Admin Portal</p>
             </div>
           </div>
         </div>
 
         {/* Clinic Info */}
-        <div className="p-4 bg-gradient-to-br from-teal-50 to-blue-50 mx-4 mt-4 rounded-2xl">
-          <div className="text-sm text-gray-600 mb-1">Current Clinic</div>
-          <div className="text-gray-900 font-medium truncate">{clinicData?.clinicName || 'HealthCare Plus'}</div>
-          <div className="text-xs text-gray-500 mt-1 truncate">{clinicData?.city || 'Blue Area'}, {clinicData?.state || 'Islamabad'}</div>
+        <div className="p-3.5 bg-gradient-to-br from-teal-50 to-blue-50 mx-4 mt-3 rounded-xl shrink-0">
+          <div className="text-xs font-semibold text-teal-700 uppercase tracking-wider mb-0.5">Current Clinic</div>
+          <div className="text-gray-900 font-medium text-sm truncate">{clinicData?.clinicName || 'HealthCare Plus'}</div>
+          <div className="text-xs text-gray-500 truncate">{clinicData?.city || 'Blue Area'}, {clinicData?.state || 'Islamabad'}</div>
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 p-4 space-y-2">
+        <nav className="flex-1 p-4 space-y-1.5 overflow-y-auto min-h-0">
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -90,27 +90,27 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
                 key={item.id}
                 variant="ghost"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-start gap-3 px-4 py-6 rounded-xl transition-all h-auto ${
+                className={`w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl transition-all h-11 ${
                   isActive
-                    ? 'bg-gradient-to-r from-teal-500 to-teal-600 text-white shadow-md hover:text-white'
-                    : 'text-gray-700 hover:bg-gray-100'
+                    ? 'bg-gradient-to-r from-teal-500 to-teal-600 text-white shadow-sm hover:text-white font-medium'
+                    : 'text-gray-700 hover:bg-gray-100 font-normal'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span>{item.label}</span>
+                <Icon className="w-5 h-5 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </Button>
             );
           })}
         </nav>
 
         {/* Logout */}
-        <div className="p-4 border-t border-gray-200">
+        <div className="p-4 border-t border-gray-200 mt-auto shrink-0 bg-white">
           <Button
             variant="ghost"
             onClick={onLogout}
-            className="w-full flex items-center justify-start gap-3 px-4 py-6 rounded-xl text-red-600 hover:bg-red-50 hover:text-red-700 transition-all h-auto"
+            className="w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl text-red-600 hover:bg-red-50 hover:text-red-700 transition-all h-11 font-medium"
           >
-            <LogOut className="w-5 h-5" />
+            <LogOut className="w-5 h-5 shrink-0" />
             <span>Logout</span>
           </Button>
         </div>

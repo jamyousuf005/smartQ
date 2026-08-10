@@ -29,7 +29,7 @@ export function AdminDashboardClient({ isInitiallySetup, initialClinicData }: Ad
   };
 
   if (!isSetupComplete) {
-    return <ClinicSetupForm onComplete={handleSetupComplete} />;
+    return <ClinicSetupForm onComplete={handleSetupComplete} onLogout={handleLogout} />;
   }
 
   return <AdminDashboard onLogout={handleLogout} clinicData={clinicData} />;

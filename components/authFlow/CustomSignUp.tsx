@@ -80,12 +80,17 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
       if (error) {
         setError(error.message || String(error));
       } else {
-        if (data?.user?.identities?.length === 0) {
-          setError("User already exists");
+        if (data?.user && data?.user?.identities && data?.user?.identities.length === 0) {
+          setError("An account with this email already exists. Please sign in instead.");
         } else if (data.session) {
           // Email confirmation is disabled, logged in immediately
           router.push("/auth-callback");
         } else {
+          // Trigger resend to guarantee OTP delivery if email confirmation is required
+          await supabase.auth.resend({
+            type: 'signup',
+            email: email,
+          });
           setPendingVerification(true);
         }
       }
@@ -103,15 +108,26 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
     setError("");
 
     try {
-      const { data, error } = await supabase.auth.verifyOtp({
+      let { data, error: verifyError } = await supabase.auth.verifyOtp({
         email,
-        token: code,
+        token: code.trim(),
         type: 'signup'
       });
 
-      if (error) {
-        setError(error.message);
-      } else if (data.session) {
+      // Fallback check for 'email' type if 'signup' type returns an error
+      if (verifyError) {
+        const fallback = await supabase.auth.verifyOtp({
+          email,
+          token: code.trim(),
+          type: 'email'
+        });
+        data = fallback.data;
+        verifyError = fallback.error;
+      }
+
+      if (verifyError) {
+        setError(verifyError.message || "Invalid verification code");
+      } else if (data?.session || data?.user) {
         router.push("/auth-callback");
       }
     } catch (err: any) {

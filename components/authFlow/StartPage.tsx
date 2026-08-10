@@ -9,7 +9,6 @@ import { ArrowLeft, ArrowRight, Heart, Calendar, Users, Smile, Sparkles, Shield 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import CustomSignIn from './CustomSignIn';
 import CustomSignUp from './CustomSignUp';
 import CustomForgotPassword from './CustomForgotPassword';
 import GoogleAuthButton from './GoogleAuthButton';
@@ -50,7 +49,7 @@ export default function StartPage() {
       } else if (savedStep && !['splash', 'slides', 'name-entry', 'hello'].includes(savedStep)) {
         setStep(savedStep);
       } else if (hasSeenOnboarding === 'true') {
-        setStep('sign-in');
+        setStep('auth-landing');
       }
 
       if (errorParam === 'role_mismatch') {
@@ -93,12 +92,7 @@ export default function StartPage() {
 
   const handleRoleSelection = async (role: 'patient' | 'admin', action: 'sign-in' | 'sign-up' | 'google') => {
     localStorage.setItem('selectedRole', role);
-
-    if (action === 'sign-up') {
-      setStep('sign-up');
-    } else if (action === 'sign-in') {
-      setStep('sign-in');
-    }
+    setStep('sign-up');
   };
 
   // Render current step
@@ -131,11 +125,10 @@ export default function StartPage() {
         />
       );
     case 'sign-in':
-      return <CustomSignIn onSignUpClick={() => setStep('sign-up')} onForgotPasswordClick={() => setStep('forgot-password')} onBack={() => setStep('auth-landing')} />;
     case 'sign-up':
-      return <CustomSignUp onSignInClick={() => setStep('sign-in')} onBack={() => setStep('auth-landing')} />;
+      return <CustomSignUp onSignInClick={() => setStep('sign-up')} onBack={() => setStep('auth-landing')} />;
     case 'forgot-password':
-      return <CustomForgotPassword onBack={() => setStep('sign-in')} />;
+      return <CustomForgotPassword onBack={() => setStep('sign-up')} />;
     default:
       return <SplashScreen onGetStarted={() => setStep('slides')} />;
   }

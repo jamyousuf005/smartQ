@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { doctorSchema } from '../schemas/doctor';
-import { uploadImageToCloudinary } from '../cloudinary';
+import { uploadImageToSupabaseStorage } from '@/lib/storage';
 
 export async function addDoctor(formData: FormData) {
   try {
@@ -36,7 +36,7 @@ export async function addDoctor(formData: FormData) {
 
     let imageUrl = '';
     if (imageFile && imageFile.size > 0) {
-      imageUrl = await uploadImageToCloudinary(imageFile);
+      imageUrl = await uploadImageToSupabaseStorage(imageFile, 'smartq', 'doctors');
     }
 
     const { data: newDoctor, error: insertError } = await supabase
@@ -158,7 +158,7 @@ export async function updateDoctor(doctorId: string, formData: FormData) {
 
     let imageUrl = '';
     if (imageFile && imageFile.size > 0) {
-      imageUrl = await uploadImageToCloudinary(imageFile);
+      imageUrl = await uploadImageToSupabaseStorage(imageFile, 'smartq', 'doctors');
     }
 
     const updatePayload: any = {

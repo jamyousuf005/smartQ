@@ -9,8 +9,11 @@ import {
   Users,
   CheckCircle2,
   ArrowRight,
-  ArrowLeft
+  ArrowLeft,
+  LogOut
 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/client';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -20,6 +23,7 @@ import { clinicSchema } from '@/lib/schemas/clinic';
 
 interface ClinicSetupFormProps {
   onComplete: (clinicData: ClinicData) => void;
+  onLogout?: () => void;
 }
 
 export interface ClinicData {
@@ -83,7 +87,9 @@ const steps = [
   },
 ];
 
-export function ClinicSetupForm({ onComplete }: ClinicSetupFormProps) {
+export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) {
+  const router = useRouter();
+  const supabase = createClient();
   const [currentStep, setCurrentStep] = useState(1);
   const [formData, setFormData] = useState<ClinicData>({
     clinicName: '',
@@ -204,9 +210,27 @@ export function ClinicSetupForm({ onComplete }: ClinicSetupFormProps) {
         className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full"
       >
         {/* Header */}
-        <div className="bg-gradient-to-r from-teal-500 to-blue-600 text-white p-8 rounded-t-3xl">
-          <h1 className="text-3xl mb-2">Welcome to Smart Clinic!</h1>
-          <p className="text-teal-100">Let's set up your clinic profile</p>
+        <div className="bg-gradient-to-r from-teal-500 to-blue-600 text-white p-8 rounded-t-3xl flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl mb-2">Welcome to Smart Clinic!</h1>
+            <p className="text-teal-100">Let's set up your clinic profile</p>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={async () => {
+              if (onLogout) {
+                onLogout();
+              } else {
+                await supabase.auth.signOut();
+                router.push('/');
+              }
+            }}
+            className="bg-white/10 hover:bg-white/20 text-white border border-white/20 hover:border-white/40 flex items-center gap-2 px-4 py-2 rounded-xl transition-all"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Logout</span>
+          </Button>
         </div>
 
         {/* Progress Tracker */}
