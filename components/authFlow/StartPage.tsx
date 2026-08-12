@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import CustomSignUp from './CustomSignUp';
+import CustomSignIn from './CustomSignIn';
 import CustomForgotPassword from './CustomForgotPassword';
 import GoogleAuthButton from './GoogleAuthButton';
 
@@ -92,7 +93,11 @@ export default function StartPage() {
 
   const handleRoleSelection = async (role: 'patient' | 'admin', action: 'sign-in' | 'sign-up' | 'google') => {
     localStorage.setItem('selectedRole', role);
-    setStep('sign-up');
+    if (action === 'sign-in' || action === 'sign-up') {
+      setStep(action);
+    } else {
+      setStep('sign-in');
+    }
   };
 
   // Render current step
@@ -125,10 +130,22 @@ export default function StartPage() {
         />
       );
     case 'sign-in':
+      return (
+        <CustomSignIn
+          onSignUpClick={() => setStep('sign-up')}
+          onForgotPasswordClick={() => setStep('forgot-password')}
+          onBack={() => setStep('auth-landing')}
+        />
+      );
     case 'sign-up':
-      return <CustomSignUp onSignInClick={() => setStep('sign-up')} onBack={() => setStep('auth-landing')} />;
+      return (
+        <CustomSignUp
+          onSignInClick={() => setStep('sign-in')}
+          onBack={() => setStep('auth-landing')}
+        />
+      );
     case 'forgot-password':
-      return <CustomForgotPassword onBack={() => setStep('sign-up')} />;
+      return <CustomForgotPassword onBack={() => setStep('sign-in')} />;
     default:
       return <SplashScreen onGetStarted={() => setStep('slides')} />;
   }
