@@ -1,3 +1,5 @@
+'use client';
+
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -8,31 +10,37 @@ import {
   Play,
   CheckCircle2,
   AlertCircle,
-  Maximize2,
-  Minimize2
+  Stethoscope,
+  RefreshCw
 } from 'lucide-react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
-import { mockDoctors, mockTokens } from '../../data/mockData';
 
-interface DoctorQueueCard {
+interface LiveDoctorQueueCard {
   doctorId: string;
   doctorName: string;
   specialization: string;
+  consultationFee: number;
+  avgServiceDuration: number;
+  maxTokensPerDay: number;
+  workingDays: string[];
+  startTime: string;
+  endTime: string;
   currentToken: number | null;
   currentPatient: string | null;
-  upcomingTokens: Array<{ tokenNumber: number; patientName: string; eta: string }>;
   totalWaiting: number;
   status: 'active' | 'paused' | 'completed';
-  avgWaitTime: string;
 }
 
 export function LiveQueueDisplay() {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [doctors, setDoctors] = useState<any[]>([]);
+  const [stats, setStats] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
 
-  // Update time every second
+  // Update clock every second
   useEffect(() => {
     const timer = setInterval(() => {
       setCurrentTime(new Date());
@@ -40,30 +48,39 @@ export function LiveQueueDisplay() {
     return () => clearInterval(timer);
   }, []);
 
-  // Prepare doctor queue data
-  const doctorQueues: DoctorQueueCard[] = mockDoctors.slice(0, 6).map(doctor => {
-    const doctorTokens = mockTokens.filter(t => t.doctorId === doctor.id);
-    const activeToken = doctorTokens.find(t => t.status === 'In Progress');
-    const pendingTokens = doctorTokens
-      .filter(t => t.status === 'Pending' || t.status === 'Checked-In')
-      .slice(0, 3);
-    
-    return {
-      doctorId: doctor.id,
-      doctorName: doctor.name,
-      specialization: doctor.specialization,
-      currentToken: activeToken?.tokenNumber || null,
-      currentPatient: activeToken?.patientName || null,
-      upcomingTokens: pendingTokens.map(t => ({
-        tokenNumber: t.tokenNumber,
-        patientName: t.patientName,
-        eta: t.eta
-      })),
-      totalWaiting: pendingTokens.length,
-      status: activeToken ? 'active' : pendingTokens.length > 0 ? 'paused' : 'completed',
-      avgWaitTime: doctor.avgServiceDuration + ' mins'
-    };
-  });
+  // Fetch real doctors and queue stats for this clinic
+  const fetchLiveData = async () => {
+    try {
+      const [doctorsRes, statsRes] = await Promise.all([
+        fetch('/api/admin/doctors'),
+        fetch('/api/admin/stats')
+      ]);
+
+      const doctorsJson = await doctorsRes.json();
+      const statsJson = await statsRes.json();
+
+      if (doctorsJson.success && Array.isArray(doctorsJson.data)) {
+        setDoctors(doctorsJson.data);
+      }
+
+      if (statsJson.success && statsJson.data) {
+        setStats(statsJson.data);
+      }
+    } catch (err) {
+      console.error('Error fetching live queue display data:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLiveData();
+
+    if (autoRefresh) {
+      const interval = setInterval(fetchLiveData, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [autoRefresh]);
 
   const formatTime = (date: Date) => {
     return date.toLocaleTimeString('en-US', { 
@@ -74,210 +91,161 @@ export function LiveQueueDisplay() {
     });
   };
 
+  const doctorQueues: LiveDoctorQueueCard[] = doctors.map(doc => ({
+    doctorId: doc.id,
+    doctorName: doc.name,
+    specialization: doc.specialization,
+    consultationFee: doc.consultationFee,
+    avgServiceDuration: doc.avgServiceDuration || 15,
+    maxTokensPerDay: doc.maxTokensPerDay || 30,
+    workingDays: doc.workingDays || [],
+    startTime: doc.startTime || '09:00',
+    endTime: doc.endTime || '17:00',
+    currentToken: null, // Will be driven by real tokens table in next phase
+    currentPatient: null,
+    totalWaiting: 0,
+    status: 'active'
+  }));
+
+  const clinicName = stats?.clinicName || 'Your Registered Clinic';
+  const totalServedToday = stats?.patientsServedToday ?? 0;
+  const avgWait = stats?.avgWaitingTimeMinutes ?? 0;
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="bg-gradient-to-r from-teal-500 to-blue-600 rounded-3xl p-6 text-white shadow-lg">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl mb-2">Live Queue Display</h1>
-            <p className="text-white/80">Real-time token monitoring for all doctors</p>
+            <h1 className="text-3xl font-bold mb-1">{clinicName} — Live Queue Display</h1>
+            <p className="text-white/80 text-sm">Real-time doctor queue monitoring and active token status</p>
           </div>
-          <div className="text-right">
-            <div className="text-4xl mb-1">{formatTime(currentTime)}</div>
-            <div className="flex items-center gap-2 justify-end">
-              <div className={`w-2 h-2 rounded-full ${autoRefresh ? 'bg-green-400 animate-pulse' : 'bg-gray-400'}`} />
-              <span className="text-sm text-white/80">
-                {autoRefresh ? 'Auto-refreshing' : 'Paused'}
-              </span>
+          <div className="flex items-center justify-between md:justify-end gap-4">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setAutoRefresh(!autoRefresh)}
+              className="bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${autoRefresh ? 'animate-spin' : ''}`} />
+              {autoRefresh ? 'Live Syncing' : 'Paused'}
+            </Button>
+            <div className="text-right">
+              <div className="text-3xl font-mono tracking-tight">{formatTime(currentTime)}</div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Doctor Queue Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-        {doctorQueues.map((queue, index) => (
-          <motion.div
-            key={queue.doctorId}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.1 }}
-          >
-            <Card className={`p-6 relative overflow-hidden ${
-              queue.status === 'active' 
-                ? 'ring-2 ring-green-500 shadow-lg' 
-                : queue.status === 'paused'
-                ? 'ring-2 ring-orange-400'
-                : 'ring-2 ring-gray-300'
-            }`}>
-              {/* Status Indicator */}
-              <div className="absolute top-0 right-0 w-24 h-24 -mr-12 -mt-12 rotate-45">
-                <div className={`w-full h-full ${
-                  queue.status === 'active' 
-                    ? 'bg-gradient-to-br from-green-400 to-green-600' 
-                    : queue.status === 'paused'
-                    ? 'bg-gradient-to-br from-orange-400 to-orange-600'
-                    : 'bg-gradient-to-br from-gray-400 to-gray-600'
-                }`} />
-              </div>
-
-              {/* Doctor Info */}
-              <div className="mb-4 pb-4 border-b border-gray-200">
-                <div className="flex items-start justify-between mb-2">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center text-white">
-                      <User className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg text-gray-900">{queue.doctorName}</h3>
-                      <p className="text-sm text-gray-600">{queue.specialization}</p>
-                    </div>
-                  </div>
-                  <Badge 
-                    className={`${
-                      queue.status === 'active' 
-                        ? 'bg-green-100 text-green-700' 
-                        : queue.status === 'paused'
-                        ? 'bg-orange-100 text-orange-700'
-                        : 'bg-gray-100 text-gray-700'
-                    } border-0`}
-                  >
-                    {queue.status === 'active' && <Play className="w-3 h-3 mr-1" />}
-                    {queue.status === 'paused' && <Pause className="w-3 h-3 mr-1" />}
-                    {queue.status === 'completed' && <CheckCircle2 className="w-3 h-3 mr-1" />}
-                    {queue.status.charAt(0).toUpperCase() + queue.status.slice(1)}
-                  </Badge>
-                </div>
-              </div>
-
-              {/* Current Token - Large Display */}
-              <AnimatePresence mode="wait">
-                {queue.currentToken ? (
-                  <motion.div
-                    key={`current-${queue.currentToken}`}
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.8, opacity: 0 }}
-                    className="bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl p-6 mb-4"
-                  >
-                    <div className="text-center text-white">
-                      <div className="text-sm mb-2 text-white/80">Now Serving</div>
-                      <motion.div 
-                        className="text-6xl mb-3"
-                        animate={{ scale: [1, 1.05, 1] }}
-                        transition={{ duration: 2, repeat: Infinity }}
-                      >
-                        {queue.currentToken}
-                      </motion.div>
-                      <div className="text-lg">{queue.currentPatient}</div>
-                      <div className="flex items-center justify-center gap-2 mt-3 text-white/80">
-                        <Clock className="w-4 h-4" />
-                        <span className="text-sm">Avg: {queue.avgWaitTime}</span>
+      {/* Loading state */}
+      {loading ? (
+        <div className="py-20 text-center text-gray-500">
+          <div className="w-10 h-10 border-4 border-teal-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <p>Connecting to live database queue...</p>
+        </div>
+      ) : doctorQueues.length === 0 ? (
+        /* Empty state if 0 doctors in database */
+        <Card className="p-12 text-center">
+          <Stethoscope className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+          <h3 className="text-xl font-bold text-gray-900 mb-2">No Active Doctors on Roster</h3>
+          <p className="text-sm text-gray-500 max-w-md mx-auto mb-6">
+            There are currently no doctors registered for {clinicName}. Please add doctors in the Doctor Management section to display their live queues here.
+          </p>
+        </Card>
+      ) : (
+        /* Doctor Queue Cards Grid */
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+          {doctorQueues.map((queue, index) => (
+            <motion.div
+              key={queue.doctorId}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: index * 0.1 }}
+            >
+              <Card className="p-6 relative overflow-hidden ring-2 ring-teal-500/30 shadow-md hover:shadow-lg transition-all">
+                {/* Header info */}
+                <div className="mb-4 pb-4 border-b border-gray-100">
+                  <div className="flex items-start justify-between mb-2">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center text-white font-bold text-lg">
+                        {queue.doctorName.split(' ')[1]?.charAt(0) || queue.doctorName.charAt(0)}
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">{queue.doctorName}</h3>
+                        <p className="text-sm text-teal-600 font-medium">{queue.specialization}</p>
                       </div>
                     </div>
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="no-current"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="bg-gray-100 rounded-2xl p-6 mb-4 text-center"
-                  >
-                    <AlertCircle className="w-12 h-12 text-gray-400 mx-auto mb-3" />
-                    <div className="text-gray-600">No Active Token</div>
-                    <div className="text-sm text-gray-500 mt-1">
-                      {queue.totalWaiting > 0 ? 'Ready to serve next' : 'All patients served'}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {/* Upcoming Tokens */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2 text-sm text-gray-600">
-                    <Users className="w-4 h-4" />
-                    <span>Next in Queue</span>
+                    <Badge className="bg-green-100 text-green-700 border-0">
+                      <Play className="w-3 h-3 mr-1" />
+                      Active Queue
+                    </Badge>
                   </div>
-                  <Badge className="bg-blue-100 text-blue-700 border-0">
-                    {queue.totalWaiting} waiting
-                  </Badge>
+                  <div className="flex items-center justify-between text-xs text-gray-500 mt-3 bg-gray-50 p-2 rounded-lg">
+                    <span>Timings: {queue.startTime} - {queue.endTime}</span>
+                    <span className="font-semibold text-gray-700">Fee: PKR {queue.consultationFee}</span>
+                  </div>
                 </div>
 
-                <div className="space-y-2">
-                  {queue.upcomingTokens.length > 0 ? (
-                    queue.upcomingTokens.map((token, idx) => (
-                      <motion.div
-                        key={token.tokenNumber}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: idx * 0.1 }}
-                        className="flex items-center justify-between p-3 bg-blue-50 rounded-xl"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-blue-200 rounded-xl flex items-center justify-center text-blue-900">
-                            {token.tokenNumber}
-                          </div>
-                          <div>
-                            <div className="text-sm text-gray-900">{token.patientName}</div>
-                            <div className="text-xs text-gray-500">ETA: {token.eta}</div>
-                          </div>
-                        </div>
-                        <Badge className="bg-blue-200 text-blue-800 border-0 text-xs">
-                          #{idx + 1}
-                        </Badge>
-                      </motion.div>
-                    ))
+                {/* Current Token Display */}
+                <AnimatePresence mode="wait">
+                  {queue.currentToken ? (
+                    <motion.div
+                      key={`current-${queue.currentToken}`}
+                      initial={{ scale: 0.8, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.8, opacity: 0 }}
+                      className="bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl p-6 mb-4 text-center text-white"
+                    >
+                      <div className="text-sm mb-1 text-white/80">Now Serving Token</div>
+                      <div className="text-6xl font-bold mb-2">{queue.currentToken}</div>
+                      <div className="text-base font-medium">{queue.currentPatient}</div>
+                    </motion.div>
                   ) : (
-                    <div className="text-center py-4 text-sm text-gray-500">
-                      No patients waiting
+                    <div className="bg-gradient-to-br from-slate-50 to-teal-50/50 rounded-2xl p-6 mb-4 text-center border border-teal-100">
+                      <AlertCircle className="w-10 h-10 text-teal-600/70 mx-auto mb-2" />
+                      <div className="text-gray-900 font-semibold">Queue Initialized</div>
+                      <div className="text-xs text-gray-500 mt-1">
+                        Ready to process tokens • Max {queue.maxTokensPerDay} tokens/day
+                      </div>
                     </div>
                   )}
-                </div>
-              </div>
+                </AnimatePresence>
 
-              {/* Footer Stats */}
-              <div className="mt-4 pt-4 border-t border-gray-200 flex items-center justify-between text-xs text-gray-500">
-                <div className="flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
-                  <span>Avg: {queue.avgWaitTime}</span>
+                {/* Footer Stats */}
+                <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
+                  <div className="flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-teal-600" />
+                    <span>Avg: {queue.avgServiceDuration} mins / patient</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Capacity: {queue.maxTokensPerDay}</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <Users className="w-3 h-3" />
-                  <span>{queue.totalWaiting} in queue</span>
-                </div>
-              </div>
-            </Card>
-          </motion.div>
-        ))}
-      </div>
+              </Card>
+            </motion.div>
+          ))}
+        </div>
+      )}
 
       {/* Summary Footer */}
-      <Card className="p-6 bg-gradient-to-br from-gray-50 to-gray-100">
+      <Card className="p-6 bg-gradient-to-br from-gray-50 to-gray-100 border border-gray-200">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6 text-center">
           <div>
-            <div className="text-sm text-gray-600 mb-1">Active Doctors</div>
-            <div className="text-3xl text-gray-900">
-              {doctorQueues.filter(q => q.status === 'active').length}
-            </div>
+            <div className="text-xs text-gray-500 uppercase tracking-wider mb-1 font-semibold">Active Doctors</div>
+            <div className="text-3xl font-bold text-gray-900">{doctorQueues.length}</div>
           </div>
           <div>
-            <div className="text-sm text-gray-600 mb-1">Total Waiting</div>
-            <div className="text-3xl text-gray-900">
-              {doctorQueues.reduce((sum, q) => sum + q.totalWaiting, 0)}
-            </div>
+            <div className="text-xs text-gray-500 uppercase tracking-wider mb-1 font-semibold">Clinic Roster</div>
+            <div className="text-3xl font-bold text-teal-600">{doctorQueues.length} Active</div>
           </div>
           <div>
-            <div className="text-sm text-gray-600 mb-1">Tokens Served Today</div>
-            <div className="text-3xl text-gray-900">
-              {mockTokens.filter(t => t.status === 'Completed').length}
-            </div>
+            <div className="text-xs text-gray-500 uppercase tracking-wider mb-1 font-semibold">Served Today</div>
+            <div className="text-3xl font-bold text-blue-600">{totalServedToday}</div>
           </div>
           <div>
-            <div className="text-sm text-gray-600 mb-1">Avg Wait Time</div>
-            <div className="text-3xl text-gray-900">18 min</div>
+            <div className="text-xs text-gray-500 uppercase tracking-wider mb-1 font-semibold">Avg Waiting Time</div>
+            <div className="text-3xl font-bold text-orange-600">{avgWait > 0 ? `${avgWait} mins` : '15 mins'}</div>
           </div>
         </div>
       </Card>

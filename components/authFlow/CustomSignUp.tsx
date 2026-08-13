@@ -86,11 +86,6 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
           // Email confirmation is disabled, logged in immediately
           router.push("/auth-callback");
         } else {
-          // Trigger resend to guarantee OTP delivery if email confirmation is required
-          await supabase.auth.resend({
-            type: 'signup',
-            email: email,
-          });
           setPendingVerification(true);
         }
       }

@@ -1,31 +1,76 @@
-import { useState } from 'react';
+'use client';
+
+import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { 
   Play, 
   Pause, 
   SkipForward, 
   CheckCircle2, 
-  XCircle,
   Clock,
   Users,
-  AlertCircle
+  AlertCircle,
+  Stethoscope,
+  RefreshCw
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { mockTokens, mockDoctors } from '../../data/mockData';
 import { toast } from 'sonner';
 
-export function QueueManagement() {
-  const [selectedDoctor, setSelectedDoctor] = useState('doc-1');
-  const [queuePaused, setQueuePaused] = useState(false);
-  const [tokens, setTokens] = useState(mockTokens);
+interface DoctorItem {
+  id: string;
+  name: string;
+  specialization: string;
+  consultationFee: number;
+  avgServiceDuration: number;
+  maxTokensPerDay: number;
+  workingDays: string[];
+  startTime: string;
+  endTime: string;
+}
 
-  const doctor = mockDoctors.find(d => d.id === selectedDoctor);
-  const doctorTokens = tokens.filter(t => t.doctorId === selectedDoctor);
-  const activeToken = doctorTokens.find(t => t.status === 'In Progress');
-  const pendingTokens = doctorTokens.filter(t => t.status === 'Pending' || t.status === 'Checked-In');
+interface TokenItem {
+  id: string;
+  tokenNumber: number;
+  patientName: string;
+  appointmentTime: string;
+  status: 'Pending' | 'Checked-In' | 'In Progress' | 'Completed' | 'Skipped';
+  eta: string;
+}
+
+export function QueueManagement() {
+  const [doctors, setDoctors] = useState<DoctorItem[]>([]);
+  const [selectedDoctor, setSelectedDoctor] = useState<string>('');
+  const [queuePaused, setQueuePaused] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [tokens, setTokens] = useState<TokenItem[]>([]);
+
+  // Fetch real doctor roster for this clinic
+  useEffect(() => {
+    async function fetchDoctors() {
+      try {
+        const res = await fetch('/api/admin/doctors');
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data)) {
+          setDoctors(json.data);
+          if (json.data.length > 0) {
+            setSelectedDoctor(json.data[0].id);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch doctor roster for queue management:', err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchDoctors();
+  }, []);
+
+  const doctor = doctors.find(d => d.id === selectedDoctor);
+  const activeToken = tokens.find(t => t.status === 'In Progress');
+  const pendingTokens = tokens.filter(t => t.status === 'Pending' || t.status === 'Checked-In');
 
   const handleNextPatient = () => {
     if (activeToken) {
@@ -40,6 +85,8 @@ export function QueueManagement() {
         t.id === nextToken.id ? { ...t, status: 'In Progress' as const } : t
       ));
       toast.success(`Token #${nextToken.tokenNumber} is now in progress`);
+    } else {
+      toast.info('No more pending tokens in queue');
     }
   };
 
@@ -70,30 +117,49 @@ export function QueueManagement() {
     'Checked-In': 'bg-blue-100 text-blue-700 border-blue-200',
     'In Progress': 'bg-purple-100 text-purple-700 border-purple-200',
     'Completed': 'bg-green-100 text-green-700 border-green-200',
-    'Cancelled': 'bg-red-100 text-red-700 border-red-200',
     'Skipped': 'bg-gray-100 text-gray-700 border-gray-200',
-    'Rescheduled': 'bg-orange-100 text-orange-700 border-orange-200'
   };
+
+  if (loading) {
+    return (
+      <div className="py-20 text-center text-gray-500">
+        <div className="w-10 h-10 border-4 border-teal-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+        <p>Loading real doctor queue management...</p>
+      </div>
+    );
+  }
+
+  if (doctors.length === 0) {
+    return (
+      <Card className="p-12 text-center">
+        <Stethoscope className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+        <h3 className="text-xl font-bold text-gray-900 mb-2">No Doctors Registered Yet</h3>
+        <p className="text-sm text-gray-500 max-w-md mx-auto mb-6">
+          Please add your clinic's doctors in the Doctor Management tab before managing live patient queues.
+        </p>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h2 className="text-2xl text-gray-900 mb-2">Queue Management</h2>
-        <p className="text-gray-500">Manage patient queues in real-time</p>
+        <h2 className="text-2xl text-gray-900 font-bold mb-1">Queue Management</h2>
+        <p className="text-sm text-gray-500">Manage live patient queue operations and status in real-time</p>
       </div>
 
       {/* Doctor Selection */}
       <Card className="p-6">
-        <Label className="mb-2 block">Select Doctor</Label>
+        <Label className="mb-2 block font-semibold text-gray-900">Select Registered Doctor</Label>
         <Select value={selectedDoctor} onValueChange={setSelectedDoctor}>
-          <SelectTrigger className="w-full h-12">
-            <SelectValue />
+          <SelectTrigger className="w-full h-12 text-base">
+            <SelectValue placeholder="Select a doctor" />
           </SelectTrigger>
           <SelectContent>
-            {mockDoctors.map((doc) => (
+            {doctors.map((doc) => (
               <SelectItem key={doc.id} value={doc.id}>
-                {doc.name} - {doc.specialization}
+                {doc.name} — {doc.specialization} (Fee: PKR {doc.consultationFee})
               </SelectItem>
             ))}
           </SelectContent>
@@ -105,8 +171,8 @@ export function QueueManagement() {
         <Card className="p-4 bg-gradient-to-br from-blue-50 to-blue-100 border-blue-200">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-blue-700 mb-1">Total Today</p>
-              <p className="text-3xl text-blue-900">{doctorTokens.length}</p>
+              <p className="text-sm text-blue-700 mb-1 font-medium">Total Today</p>
+              <p className="text-3xl font-bold text-blue-900">{tokens.length}</p>
             </div>
             <Users className="w-10 h-10 text-blue-600" />
           </div>
@@ -115,8 +181,8 @@ export function QueueManagement() {
         <Card className="p-4 bg-gradient-to-br from-yellow-50 to-yellow-100 border-yellow-200">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-yellow-700 mb-1">Pending</p>
-              <p className="text-3xl text-yellow-900">{pendingTokens.length}</p>
+              <p className="text-sm text-yellow-700 mb-1 font-medium">Pending</p>
+              <p className="text-3xl font-bold text-yellow-900">{pendingTokens.length}</p>
             </div>
             <Clock className="w-10 h-10 text-yellow-600" />
           </div>
@@ -125,9 +191,9 @@ export function QueueManagement() {
         <Card className="p-4 bg-gradient-to-br from-green-50 to-green-100 border-green-200">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-green-700 mb-1">Completed</p>
-              <p className="text-3xl text-green-900">
-                {doctorTokens.filter(t => t.status === 'Completed').length}
+              <p className="text-sm text-green-700 mb-1 font-medium">Completed</p>
+              <p className="text-3xl font-bold text-green-900">
+                {tokens.filter(t => t.status === 'Completed').length}
               </p>
             </div>
             <CheckCircle2 className="w-10 h-10 text-green-600" />
@@ -137,8 +203,8 @@ export function QueueManagement() {
         <Card className="p-4 bg-gradient-to-br from-purple-50 to-purple-100 border-purple-200">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-purple-700 mb-1">In Progress</p>
-              <p className="text-3xl text-purple-900">{activeToken ? 1 : 0}</p>
+              <p className="text-sm text-purple-700 mb-1 font-medium">In Progress</p>
+              <p className="text-3xl font-bold text-purple-900">{activeToken ? 1 : 0}</p>
             </div>
             <AlertCircle className="w-10 h-10 text-purple-600" />
           </div>
@@ -147,24 +213,21 @@ export function QueueManagement() {
 
       {/* Active Token */}
       {activeToken && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
           <Card className="p-6 bg-gradient-to-br from-purple-50 to-blue-50 border-purple-200">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg text-gray-900">Currently Serving</h3>
+              <h3 className="text-lg font-bold text-gray-900">Currently Serving</h3>
               <Badge className="bg-purple-600 text-white animate-pulse">
                 In Progress
               </Badge>
             </div>
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <div className="text-4xl text-purple-900 mb-2">
+                <div className="text-4xl font-bold text-purple-900 mb-1">
                   Token #{activeToken.tokenNumber}
                 </div>
-                <p className="text-lg text-gray-900">{activeToken.patientName}</p>
+                <p className="text-lg font-semibold text-gray-900">{activeToken.patientName}</p>
                 <p className="text-sm text-gray-600">{activeToken.appointmentTime}</p>
               </div>
 
@@ -194,9 +257,9 @@ export function QueueManagement() {
       <Card className="p-6">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-lg text-gray-900 mb-1">Queue Controls</h3>
+            <h3 className="text-lg font-bold text-gray-900 mb-1">Queue Controls</h3>
             <p className="text-sm text-gray-600">
-              {queuePaused ? 'Queue is currently paused' : 'Queue is running'}
+              {queuePaused ? 'Queue is currently paused' : 'Queue is running normally'}
             </p>
           </div>
           <Button
@@ -224,7 +287,7 @@ export function QueueManagement() {
 
       {/* Pending Queue */}
       <Card className="p-6">
-        <h3 className="text-lg text-gray-900 mb-4">
+        <h3 className="text-lg font-bold text-gray-900 mb-4">
           Pending Queue ({pendingTokens.length})
         </h3>
         
@@ -239,9 +302,9 @@ export function QueueManagement() {
                 className={`flex items-center justify-between p-4 rounded-xl border-2 ${statusColors[token.status]}`}
               >
                 <div className="flex items-center gap-4">
-                  <div className="text-2xl text-gray-900">#{token.tokenNumber}</div>
+                  <div className="text-2xl font-bold text-gray-900">#{token.tokenNumber}</div>
                   <div>
-                    <p className="text-gray-900">{token.patientName}</p>
+                    <p className="font-semibold text-gray-900">{token.patientName}</p>
                     <p className="text-sm text-gray-600">{token.appointmentTime}</p>
                   </div>
                 </div>
@@ -264,7 +327,7 @@ export function QueueManagement() {
             ))
           ) : (
             <div className="text-center py-12 text-gray-500">
-              No pending tokens in queue
+              No pending tokens in queue for {doctor?.name || 'selected doctor'}
             </div>
           )}
         </div>

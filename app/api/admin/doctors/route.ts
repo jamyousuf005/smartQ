@@ -1,0 +1,202 @@
+import { NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+import { z } from 'zod';
+import { doctorSchema } from '@/lib/schemas/doctor';
+
+/**
+ * @swagger
+ * /api/admin/doctors:
+ *   get:
+ *     summary: Retrieve clinic doctors (Admin Dashboard)
+ *     description: Fetch all doctors belonging to the authenticated receptionist's clinic.
+ *     tags:
+ *       - Admin / Receptionist APIs
+ *     responses:
+ *       200:
+ *         description: Doctor roster retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 count:
+ *                   type: integer
+ *                   example: 3
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/Doctor'
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Internal server error
+ */
+export async function GET() {
+  try {
+    const supabase = await createClient();
+    
+    // Step 1: Get user authentication session
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    // Step 2: Single optimized relational query fetching profile & doctors in 1 DB roundtrip
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('clinic_id, doctors (*)')
+      .eq('id', user.id)
+      .single();
+
+    if (error || !profile || !profile.clinic_id) {
+      return NextResponse.json(
+        { success: false, error: 'Clinic profile not configured or found' },
+        { status: 404 }
+      );
+    }
+
+    const doctorsList = Array.isArray(profile.doctors) ? profile.doctors : [];
+
+    const formattedDoctors = doctorsList.map((doc: any) => ({
+      id: doc.id,
+      clinicId: doc.clinic_id,
+      name: doc.name,
+      qualification: doc.qualification,
+      experience: doc.experience,
+      specialization: doc.specialization,
+      consultationFee: doc.consultation_fee,
+      avgServiceDuration: doc.avg_service_duration,
+      workingDays: doc.working_days || [],
+      startTime: doc.start_time,
+      endTime: doc.end_time,
+      maxTokensPerDay: doc.max_tokens_per_day,
+      rating: doc.rating || 0,
+      image: doc.image || '',
+      createdAt: doc.created_at,
+      updatedAt: doc.updated_at,
+    }));
+
+    return NextResponse.json(
+      {
+        success: true,
+        count: formattedDoctors.length,
+        data: formattedDoctors,
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=30',
+        },
+      }
+    );
+  } catch (err: any) {
+    console.error('Error fetching doctors:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to retrieve doctors' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    const validatedData = doctorSchema.parse(body);
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('clinic_id')
+      .eq('id', user.id)
+      .single();
+
+    if (!profile || !profile.clinic_id) {
+      return NextResponse.json(
+        { success: false, error: 'Clinic profile not configured for user' },
+        { status: 404 }
+      );
+    }
+
+    const { data: doctor, error } = await supabase
+      .from('doctors')
+      .insert([
+        {
+          clinic_id: profile.clinic_id,
+          name: validatedData.name,
+          qualification: validatedData.qualification,
+          experience: validatedData.experience,
+          specialization: validatedData.specialization,
+          consultation_fee: validatedData.consultationFee,
+          avg_service_duration: validatedData.avgServiceDuration,
+          working_days: validatedData.workingDays,
+          start_time: validatedData.startTime,
+          end_time: validatedData.endTime,
+          maxTokensPerDay: validatedData.maxTokensPerDay || 30,
+          image: (validatedData as any).image || null,
+        },
+      ])
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Error creating doctor:', error);
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          id: doctor.id,
+          clinicId: doctor.clinic_id,
+          name: doctor.name,
+          qualification: doctor.qualification,
+          experience: doctor.experience,
+          specialization: doctor.specialization,
+          consultationFee: doctor.consultation_fee,
+          avgServiceDuration: doctor.avg_service_duration,
+          workingDays: doctor.working_days,
+          startTime: doctor.start_time,
+          endTime: doctor.end_time,
+          maxTokensPerDay: doctor.max_tokens_per_day,
+          rating: doctor.rating || 0,
+          image: doctor.image || '',
+          createdAt: doctor.created_at,
+          updatedAt: doctor.updated_at,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err: any) {
+    if (err instanceof z.ZodError) {
+      return NextResponse.json(
+        { success: false, error: 'Validation Error', details: err.issues },
+        { status: 400 }
+      );
+    }
+
+    console.error('Error creating doctor:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to create doctor' },
+      { status: 500 }
+    );
+  }
+}
