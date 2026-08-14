@@ -16,13 +16,6 @@ export const getApiDocs = async () => {
         { name: 'Admin / Receptionist APIs', description: 'Endpoints for Web Dashboard (Clinic onboarding, doctor management, queue operations)' },
       ],
       components: {
-        securitySchemes: {
-          BearerAuth: {
-            type: 'http',
-            scheme: 'bearer',
-            bearerFormat: 'JWT',
-          },
-        },
         schemas: {
           Profile: {
             type: 'object',
@@ -116,7 +109,6 @@ export const getApiDocs = async () => {
               patientPhone: { type: 'string', example: '+92 300 9998877' },
               status: {
                 type: 'string',
-                enum: ['waiting', 'in-progress', 'completed', 'cancelled', 'skipped'],
                 example: 'waiting',
               },
               estimatedTime: { type: 'string', example: '10:40 AM' },
@@ -161,7 +153,6 @@ export const getApiDocs = async () => {
           },
         },
       },
-      security: [],
     },
   });
   return spec;

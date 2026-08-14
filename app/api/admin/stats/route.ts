@@ -9,8 +9,6 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
  *     description: Fetch real database metrics for a registered clinic or all registered clinics. Parallelized queries for maximum speed.
  *     tags:
  *       - Admin / Receptionist APIs
- *     security:
- *       - BearerAuth: []
  *     parameters:
  *       - in: query
  *         name: clinicId

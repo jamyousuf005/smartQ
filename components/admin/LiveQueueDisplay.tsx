@@ -67,6 +67,13 @@ export function LiveQueueDisplay() {
       if (statsJson.success && statsJson.data) {
         setStats(statsJson.data);
       }
+
+      // Fetch tokens for active clinic
+      const tokensRes = await fetch('/api/admin/tokens');
+      const tokensJson = await tokensRes.json();
+      if (tokensJson.success && Array.isArray(tokensJson.data)) {
+        setLiveTokens(tokensJson.data);
+      }
     } catch (err) {
       console.error('Error fetching live queue display data:', err);
     } finally {
@@ -74,11 +81,13 @@ export function LiveQueueDisplay() {
     }
   };
 
+  const [liveTokens, setLiveTokens] = useState<any[]>([]);
+
   useEffect(() => {
     fetchLiveData();
 
     if (autoRefresh) {
-      const interval = setInterval(fetchLiveData, 5000);
+      const interval = setInterval(fetchLiveData, 4000);
       return () => clearInterval(interval);
     }
   }, [autoRefresh]);
@@ -92,21 +101,27 @@ export function LiveQueueDisplay() {
     });
   };
 
-  const doctorQueues: LiveDoctorQueueCard[] = doctors.map(doc => ({
-    doctorId: doc.id,
-    doctorName: doc.name,
-    specialization: doc.specialization,
-    consultationFee: doc.consultationFee,
-    avgServiceDuration: doc.avgServiceDuration || 15,
-    maxTokensPerDay: doc.maxTokensPerDay || 30,
-    workingDays: doc.workingDays || [],
-    startTime: doc.startTime || '09:00',
-    endTime: doc.endTime || '17:00',
-    currentToken: null, // Will be driven by real tokens table in next phase
-    currentPatient: null,
-    totalWaiting: 0,
-    status: 'active'
-  }));
+  const doctorQueues: LiveDoctorQueueCard[] = doctors.map(doc => {
+    const docTokens = liveTokens.filter(t => t.doctorId === doc.id);
+    const activeT = docTokens.find(t => t.status === 'in_progress' || t.status === 'In Progress') || docTokens.find(t => t.status === 'waiting');
+    const waitingTokens = docTokens.filter(t => t.status === 'waiting');
+
+    return {
+      doctorId: doc.id,
+      doctorName: doc.name,
+      specialization: doc.specialization,
+      consultationFee: doc.consultationFee,
+      avgServiceDuration: doc.avgServiceDuration || 15,
+      maxTokensPerDay: doc.maxTokensPerDay || 30,
+      workingDays: doc.workingDays || [],
+      startTime: doc.startTime || '09:00',
+      endTime: doc.endTime || '17:00',
+      currentToken: activeT ? activeT.tokenNumber : null,
+      currentPatient: activeT ? activeT.patientName : null,
+      totalWaiting: waitingTokens.length,
+      status: activeT ? 'active' : 'paused'
+    };
+  });
 
   const clinicName = stats?.clinicName || 'Your Registered Clinic';
   const totalServedToday = stats?.patientsServedToday ?? 0;

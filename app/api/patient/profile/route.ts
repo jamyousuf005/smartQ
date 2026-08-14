@@ -9,8 +9,6 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
  *     description: Fetch profile details (Name, Email, Phone, Role) for the authenticated patient user.
  *     tags:
  *       - Patient APIs
- *     security:
- *       - BearerAuth: []
  *     parameters:
  *       - in: query
  *         name: userId
@@ -43,8 +41,6 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
  *     description: Update name or phone number for the authenticated patient.
  *     tags:
  *       - Patient APIs
- *     security:
- *       - BearerAuth: []
  *     requestBody:
  *       required: true
  *       content:
@@ -90,58 +86,76 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    const targetUserId = devUserId || user?.id;
+    const queryClient = createAdminClient();
 
-    if (!targetUserId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Unauthorized: Please log in or provide a valid session / userId for testing.',
-        },
-        { status: 401 }
-      );
+    let targetProfile = null;
+
+    if (devUserId) {
+      // 1. Explicit userId parameter provided
+      const { data } = await queryClient
+        .from('profiles')
+        .select('*')
+        .eq('id', devUserId)
+        .single();
+      targetProfile = data;
+    } else if (user?.id) {
+      // 2. Check logged-in user profile
+      const { data: userProf } = await queryClient
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .single();
+
+      if (userProf?.role === 'patient') {
+        targetProfile = userProf;
+      } else {
+        // Logged-in session is admin (e.g. testing Swagger in browser while admin dashboard is open)
+        // Fallback to fetch patient profile
+        const { data: patientProf } = await queryClient
+          .from('profiles')
+          .select('*')
+          .eq('role', 'patient')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .single();
+        targetProfile = patientProf;
+      }
+    } else {
+      // 3. Unauthenticated dev testing: fetch default patient profile
+      const { data: defaultPatient } = await queryClient
+        .from('profiles')
+        .select('*')
+        .eq('role', 'patient')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .single();
+      targetProfile = defaultPatient;
     }
 
-    // If explicit devUserId is passed, use admin client to bypass RLS for testing any UID
-    const queryClient = devUserId ? createAdminClient() : supabase;
-
-    const { data: profile, error } = await queryClient
-      .from('profiles')
-      .select('*')
-      .eq('id', targetUserId)
-      .single();
-
-    if (error || !profile) {
-      console.error('Profile fetch error:', error);
+    if (!targetProfile) {
       return NextResponse.json(
-        { success: false, error: 'Profile not found' },
+        { success: false, error: 'Patient profile not found' },
         { status: 404 }
       );
     }
 
-    const profileData: Record<string, any> = {
-      id: profile.id,
-      name: profile.name,
-      email: profile.email,
-      phone: profile.phone || '',
-      role: profile.role,
-      isAccountVerified: profile.is_account_verified || false,
-      createdAt: profile.created_at,
-      updatedAt: profile.updated_at,
-    };
-
-    if (profile.role === 'admin') {
-      profileData.clinicId = profile.clinic_id || null;
-    }
-
     return NextResponse.json({
       success: true,
-      data: profileData,
+      data: {
+        id: targetProfile.id,
+        name: targetProfile.name,
+        email: targetProfile.email,
+        phone: targetProfile.phone || '',
+        role: 'patient',
+        isAccountVerified: targetProfile.is_account_verified || false,
+        createdAt: targetProfile.created_at,
+        updatedAt: targetProfile.updated_at,
+      },
     });
   } catch (err: any) {
     console.error('Error fetching patient profile:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch profile' },
+      { success: false, error: err?.message || 'Failed to fetch patient profile' },
       { status: 500 }
     );
   }

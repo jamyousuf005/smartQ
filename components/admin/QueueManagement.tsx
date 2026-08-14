@@ -36,9 +36,9 @@ interface TokenItem {
   id: string;
   tokenNumber: number;
   patientName: string;
-  appointmentTime: string;
-  status: 'Pending' | 'Checked-In' | 'In Progress' | 'Completed' | 'Skipped';
-  eta: string;
+  appointmentTime?: string;
+  status: 'waiting' | 'in_progress' | 'completed' | 'skipped' | 'cancelled' | 'Pending' | 'Checked-In' | 'In Progress' | 'Completed' | 'Skipped';
+  eta?: string;
 }
 
 export function QueueManagement() {
@@ -48,7 +48,7 @@ export function QueueManagement() {
   const [loading, setLoading] = useState(true);
   const [tokens, setTokens] = useState<TokenItem[]>([]);
 
-  // Fetch real doctor roster for this clinic
+  // Fetch real doctor roster & live tokens
   useEffect(() => {
     async function fetchDoctors() {
       try {
@@ -69,48 +69,89 @@ export function QueueManagement() {
     fetchDoctors();
   }, []);
 
+  const fetchDoctorTokens = async (doctorId: string) => {
+    try {
+      const res = await fetch(`/api/admin/tokens?doctorId=${doctorId}`);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        setTokens(json.data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch doctor tokens:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedDoctor) {
+      fetchDoctorTokens(selectedDoctor);
+    }
+  }, [selectedDoctor]);
+
   const doctor = doctors.find(d => d.id === selectedDoctor);
-  const activeToken = tokens.find(t => t.status === 'In Progress');
-  const pendingTokens = tokens.filter(t => t.status === 'Pending' || t.status === 'Checked-In');
+  const activeToken = tokens.find(t => t.status === 'in_progress' || t.status === 'In Progress');
+  const pendingTokens = tokens.filter(t => t.status === 'waiting' || t.status === 'Pending' || t.status === 'Checked-In');
 
-  const handleNextPatient = () => {
-    if (activeToken) {
-      setTokens(tokens.map(t => 
-        t.id === activeToken.id ? { ...t, status: 'Completed' as const } : t
-      ));
-    }
-    
-    const nextToken = pendingTokens[0];
-    if (nextToken) {
-      setTokens(tokens.map(t => 
-        t.id === nextToken.id ? { ...t, status: 'In Progress' as const } : t
-      ));
-      toast.success(`Token #${nextToken.tokenNumber} is now in progress`);
-    } else {
-      toast.info('No more pending tokens in queue');
-    }
-  };
-
-  const handleSkipPatient = () => {
-    if (activeToken) {
-      setTokens(tokens.map(t => 
-        t.id === activeToken.id ? { ...t, status: 'Skipped' as const } : t
-      ));
-      toast.info(`Token #${activeToken.tokenNumber} has been skipped`);
+  const handleNextPatient = async () => {
+    if (!selectedDoctor) return;
+    try {
+      const res = await fetch('/api/admin/queue/control', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctorId: selectedDoctor, action: 'next-patient' }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        toast.success(json.data.message);
+        fetchDoctorTokens(selectedDoctor);
+      } else {
+        toast.error(json.error || 'Failed to advance queue');
+      }
+    } catch (err) {
+      toast.error('Error advancing queue');
     }
   };
 
-  const handleTogglePause = () => {
-    setQueuePaused(!queuePaused);
-    toast.info(queuePaused ? 'Queue resumed' : 'Queue paused');
+  const handleSkipPatient = async () => {
+    if (!selectedDoctor) return;
+    try {
+      const res = await fetch('/api/admin/queue/control', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctorId: selectedDoctor, action: 'skip-patient' }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        toast.info(json.data.message);
+        fetchDoctorTokens(selectedDoctor);
+      } else {
+        toast.error(json.error || 'Failed to skip patient');
+      }
+    } catch (err) {
+      toast.error('Error skipping patient');
+    }
   };
 
-  const handleMarkCompleted = (tokenId: string) => {
-    setTokens(tokens.map(t => 
-      t.id === tokenId ? { ...t, status: 'Completed' as const } : t
-    ));
-    const token = tokens.find(t => t.id === tokenId);
-    toast.success(`Token #${token?.tokenNumber} marked as completed`);
+  const handleTogglePause = async () => {
+    if (!selectedDoctor) return;
+    const action = queuePaused ? 'resume-queue' : 'pause-queue';
+    try {
+      const res = await fetch('/api/admin/queue/control', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctorId: selectedDoctor, action }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setQueuePaused(!queuePaused);
+        toast.info(json.data.message);
+      }
+    } catch (err) {
+      toast.error('Error toggling queue pause state');
+    }
+  };
+
+  const handleMarkCompleted = async (tokenId: string) => {
+    handleNextPatient();
   };
 
   const statusColors: Record<string, string> = {
@@ -300,48 +341,98 @@ export function QueueManagement() {
       </Card>
 
       {/* Pending Queue */}
-      <Card className="p-6">
-        <h3 className="text-lg font-bold text-gray-900 mb-4">
-          Pending Queue ({pendingTokens.length})
-        </h3>
+      <Card className="p-6 bg-white border border-slate-200/80 shadow-xs rounded-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-100">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-100/80 flex items-center justify-center text-teal-600 shadow-2xs">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-lg font-bold text-slate-900 tracking-tight">Pending Queue</h3>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200/60">
+                  {pendingTokens.length}
+                </span>
+              </div>
+              <p className="text-xs font-medium text-slate-500 mt-0.5">
+                {pendingTokens.length === 1 ? '1 patient waiting in queue' : `${pendingTokens.length} patients waiting in queue`}
+              </p>
+            </div>
+          </div>
+        </div>
         
         <div className="space-y-3">
           {pendingTokens.length > 0 ? (
-            pendingTokens.map((token, index) => (
-              <motion.div
-                key={token.id}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: index * 0.05 }}
-                className={`flex items-center justify-between p-4 rounded-xl border-2 ${statusColors[token.status]}`}
-              >
-                <div className="flex items-center gap-4">
-                  <div className="text-2xl font-bold text-gray-900">#{token.tokenNumber}</div>
-                  <div>
-                    <p className="font-semibold text-gray-900">{token.patientName}</p>
-                    <p className="text-sm text-gray-600">{token.appointmentTime}</p>
+            pendingTokens.map((token, index) => {
+              const formattedTokenNum = `#${String(token.tokenNumber).padStart(2, '0')}`;
+              const waitTimeText = token.eta || token.appointmentTime || `${index * (doctor?.avgServiceDuration || 15)} min wait`;
+
+              return (
+                <motion.div
+                  key={token.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: 20 }}
+                  transition={{ duration: 0.18, delay: index * 0.04 }}
+                  className="group relative flex items-center justify-between p-4 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50/70 hover:border-slate-300 hover:shadow-xs transition-all duration-200 gap-4"
+                >
+                  {/* Subtle left queue indicator line */}
+                  <div className="absolute left-0 top-3 bottom-3 w-1 rounded-r-full bg-teal-500/0 group-hover:bg-teal-500 transition-colors duration-200" />
+
+                  {/* Left: Token Number & Patient Info */}
+                  <div className="flex items-center gap-4 min-w-0">
+                    {/* Token Number Badge */}
+                    <div className="w-14 h-12 rounded-xl bg-teal-50/90 border border-teal-200/60 flex items-center justify-center font-bold text-xl text-teal-800 tracking-tight shrink-0 shadow-2xs group-hover:bg-teal-100/80 transition-colors duration-200">
+                      {formattedTokenNum}
+                    </div>
+
+                    {/* Patient Details */}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="font-semibold text-slate-900 text-base truncate group-hover:text-teal-950 transition-colors">
+                          {token.patientName || 'Patient'}
+                        </p>
+                      </div>
+                      <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>Waiting • {waitTimeText}</span>
+                      </p>
+                    </div>
                   </div>
-                </div>
-                
-                <div className="flex items-center gap-3">
-                  <Badge className={statusColors[token.status]}>
-                    {token.status}
-                  </Badge>
-                  <span className="text-sm text-gray-600">{token.eta}</span>
-                  <Button
-                    onClick={() => handleMarkCompleted(token.id)}
-                    variant="outline"
-                    size="sm"
-                    className="border-green-600 text-green-600 hover:bg-green-50"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                  </Button>
-                </div>
-              </motion.div>
-            ))
+                  
+                  {/* Right: Status Badge & Serve Action Button */}
+                  <div className="flex items-center gap-3 shrink-0">
+                    {/* Modern Soft Green Status Badge */}
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60 shadow-2xs">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Waiting</span>
+                    </div>
+
+                    {/* Serve Action Button */}
+                    <Button
+                      onClick={() => handleMarkCompleted(token.id)}
+                      size="sm"
+                      aria-label={`Serve patient ${token.patientName} (Token ${formattedTokenNum})`}
+                      title={`Serve Token ${formattedTokenNum}`}
+                      className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-medium text-xs sm:text-sm px-3.5 py-2 rounded-lg transition-all duration-150 shadow-2xs hover:shadow-xs flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span className="hidden sm:inline font-semibold">Serve</span>
+                    </Button>
+                  </div>
+                </motion.div>
+              );
+            })
           ) : (
-            <div className="text-center py-12 text-gray-500">
-              No pending tokens in queue for {doctor?.name || 'selected doctor'}
+            <div className="py-12 px-4 text-center rounded-2xl border border-dashed border-slate-200/80 bg-slate-50/40">
+              <div className="w-12 h-12 rounded-full bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600 mx-auto mb-3 shadow-2xs">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <h4 className="text-sm font-bold text-slate-900 mb-1">No patients waiting</h4>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto font-medium">
+                Your queue is currently clear for {doctor?.name || 'the selected doctor'}.
+              </p>
             </div>
           )}
         </div>
