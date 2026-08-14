@@ -48,21 +48,37 @@ export async function GET() {
       );
     }
 
-    // Step 2: Single optimized relational query fetching profile & doctors in 1 DB roundtrip
-    const { data: profile, error } = await supabase
+    // Step 2: Fetch receptionist's clinic_id from profile
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('clinic_id, doctors (*)')
+      .select('clinic_id')
       .eq('id', user.id)
       .single();
 
-    if (error || !profile || !profile.clinic_id) {
+    if (profileError || !profile || !profile.clinic_id) {
+      return NextResponse.json({
+        success: true,
+        count: 0,
+        data: [],
+      });
+    }
+
+    // Step 3: Fetch doctors belonging to this clinic
+    const { data: doctors, error: doctorsError } = await supabase
+      .from('doctors')
+      .select('*')
+      .eq('clinic_id', profile.clinic_id)
+      .order('created_at', { ascending: false });
+
+    if (doctorsError) {
+      console.error('Error fetching admin doctors:', doctorsError);
       return NextResponse.json(
-        { success: false, error: 'Clinic profile not configured or found' },
-        { status: 404 }
+        { success: false, error: doctorsError.message },
+        { status: 500 }
       );
     }
 
-    const doctorsList = Array.isArray(profile.doctors) ? profile.doctors : [];
+    const doctorsList = doctors || [];
 
     const formattedDoctors = doctorsList.map((doc: any) => ({
       id: doc.id,
@@ -146,7 +162,7 @@ export async function POST(request: Request) {
           working_days: validatedData.workingDays,
           start_time: validatedData.startTime,
           end_time: validatedData.endTime,
-          maxTokensPerDay: validatedData.maxTokensPerDay || 30,
+          max_tokens_per_day: validatedData.maxTokensPerDay || 30,
           image: (validatedData as any).image || null,
         },
       ])

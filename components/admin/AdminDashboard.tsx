@@ -39,7 +39,24 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
     supabase.auth.getUser().then(({ data }) => {
       setUser(data.user);
     });
+
+    // Read active tab from URL hash (e.g. #doctors) or localStorage on page load
+    const validTabs: TabType[] = ['dashboard', 'live-display', 'doctors', 'queue', 'settings'];
+    const hash = window.location.hash.replace('#', '') as TabType;
+    const storedTab = localStorage.getItem('admin_active_tab') as TabType;
+
+    if (validTabs.includes(hash)) {
+      setActiveTab(hash);
+    } else if (validTabs.includes(storedTab)) {
+      setActiveTab(storedTab);
+    }
   }, [supabase]);
+
+  const handleTabChange = (tab: TabType) => {
+    setActiveTab(tab);
+    localStorage.setItem('admin_active_tab', tab);
+    window.location.hash = tab;
+  };
 
   const fullName = user?.user_metadata?.name || 'Administrator';
   const initials = fullName.substring(0, 2).toUpperCase();
@@ -89,7 +106,7 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
               <Button
                 key={item.id}
                 variant="ghost"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => handleTabChange(item.id)}
                 className={`w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl transition-all h-11 ${
                   isActive
                     ? 'bg-gradient-to-r from-teal-500 to-teal-600 text-white shadow-sm hover:text-white font-medium'

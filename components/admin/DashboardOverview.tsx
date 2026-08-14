@@ -16,6 +16,7 @@ import {
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { Skeleton } from '../ui/skeleton';
 import { 
   PieChart, 
   Pie, 
@@ -102,8 +103,17 @@ export function DashboardOverview() {
       {/* Header with Export Button */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl text-gray-900 font-bold">{clinicName} — Analytics</h2>
-          <p className="text-sm text-gray-500 mt-1">Real-time performance metrics and doctor insights</p>
+          {loading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-8 w-64" />
+              <Skeleton className="h-4 w-80" />
+            </div>
+          ) : (
+            <>
+              <h2 className="text-2xl text-gray-900 font-bold">{clinicName} — Analytics</h2>
+              <p className="text-sm text-gray-500 mt-1">Real-time performance metrics and doctor insights</p>
+            </>
+          )}
         </div>
         <Button
           onClick={handleExportReport}
@@ -129,7 +139,11 @@ export function DashboardOverview() {
             </div>
             <div>
               <p className="text-sm text-white/80 mb-1">Active Doctors</p>
-              <p className="text-3xl font-bold">{loading ? '...' : activeDoctorsCount}</p>
+              {loading ? (
+                <Skeleton className="h-9 w-20 bg-white/30 my-1" />
+              ) : (
+                <p className="text-3xl font-bold">{activeDoctorsCount}</p>
+              )}
               <p className="text-xs text-white/70 mt-2">Registered doctors in database</p>
             </div>
           </Card>
@@ -147,7 +161,11 @@ export function DashboardOverview() {
             </div>
             <div>
               <p className="text-sm text-white/80 mb-1">Served Today</p>
-              <p className="text-3xl font-bold">{loading ? '...' : servedToday}</p>
+              {loading ? (
+                <Skeleton className="h-9 w-20 bg-white/30 my-1" />
+              ) : (
+                <p className="text-3xl font-bold">{servedToday}</p>
+              )}
               <p className="text-xs text-white/70 mt-2">Patients completed today</p>
             </div>
           </Card>
@@ -166,7 +184,11 @@ export function DashboardOverview() {
             </div>
             <div>
               <p className="text-sm text-white/80 mb-1">Monthly Tokens</p>
-              <p className="text-3xl font-bold">{loading ? '...' : monthlyTokens}</p>
+              {loading ? (
+                <Skeleton className="h-9 w-20 bg-white/30 my-1" />
+              ) : (
+                <p className="text-3xl font-bold">{monthlyTokens}</p>
+              )}
               <p className="text-xs text-white/70 mt-2">Total tokens recorded</p>
             </div>
           </Card>
@@ -185,7 +207,11 @@ export function DashboardOverview() {
             </div>
             <div>
               <p className="text-sm text-white/80 mb-1">Avg Wait Duration</p>
-              <p className="text-3xl font-bold">{loading ? '...' : `${avgWait} mins`}</p>
+              {loading ? (
+                <Skeleton className="h-9 w-24 bg-white/30 my-1" />
+              ) : (
+                <p className="text-3xl font-bold">{`${avgWait} mins`}</p>
+              )}
               <p className="text-xs text-white/70 mt-2">Doctor consultation average</p>
             </div>
           </Card>
@@ -211,13 +237,21 @@ export function DashboardOverview() {
                     <div className={`w-12 h-12 bg-gradient-to-br ${stat.color} rounded-2xl flex items-center justify-center`}>
                       <Icon className="w-6 h-6 text-white" />
                     </div>
-                    <Badge className="bg-teal-50 text-teal-700 border-teal-200">
-                      {stat.statusText}
-                    </Badge>
+                    {loading ? (
+                      <Skeleton className="h-6 w-24 rounded-full" />
+                    ) : (
+                      <Badge className="bg-teal-50 text-teal-700 border-teal-200">
+                        {stat.statusText}
+                      </Badge>
+                    )}
                   </div>
                   <div>
                     <p className="text-sm text-gray-600 mb-1">{stat.title}</p>
-                    <p className="text-2xl text-gray-900 font-bold">{loading ? '...' : stat.value}</p>
+                    {loading ? (
+                      <Skeleton className="h-8 w-16 my-1" />
+                    ) : (
+                      <p className="text-2xl text-gray-900 font-bold">{stat.value}</p>
+                    )}
                   </div>
                 </Card>
               </motion.div>
@@ -230,24 +264,30 @@ export function DashboardOverview() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="p-6 lg:col-span-1">
           <h3 className="text-lg text-gray-900 font-semibold mb-4">Token Distribution</h3>
-          <ResponsiveContainer width="100%" height={220}>
-            <PieChart>
-              <Pie
-                data={tokenDistribution}
-                cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={85}
-                paddingAngle={5}
-                dataKey="count"
-              >
-                {tokenDistribution.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
+          {loading ? (
+            <div className="flex flex-col items-center justify-center h-[220px]">
+              <Skeleton className="w-36 h-36 rounded-full" />
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <PieChart>
+                <Pie
+                  data={tokenDistribution}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={55}
+                  outerRadius={85}
+                  paddingAngle={5}
+                  dataKey="count"
+                >
+                  {tokenDistribution.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
           <div className="space-y-2 mt-4">
             {tokenDistribution.map((item) => (
               <div key={item.status} className="flex items-center justify-between text-sm">
@@ -255,7 +295,11 @@ export function DashboardOverview() {
                   <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />
                   <span className="text-gray-600">{item.status}</span>
                 </div>
-                <span className="text-gray-900 font-medium">{item.count}</span>
+                {loading ? (
+                  <Skeleton className="h-4 w-8" />
+                ) : (
+                  <span className="text-gray-900 font-medium">{item.count}</span>
+                )}
               </div>
             ))}
           </div>
@@ -268,13 +312,21 @@ export function DashboardOverview() {
               <h3 className="text-lg text-gray-900 font-semibold">Registered Doctor Roster</h3>
               <p className="text-sm text-gray-500">Live database doctor list for {clinicName}</p>
             </div>
-            <Badge className="bg-teal-50 text-teal-700 border-teal-200">
-              {doctorStats.length} Total Doctors
-            </Badge>
+            {loading ? (
+              <Skeleton className="h-6 w-28 rounded-full" />
+            ) : (
+              <Badge className="bg-teal-50 text-teal-700 border-teal-200">
+                {doctorStats.length} Total Doctors
+              </Badge>
+            )}
           </div>
 
           {loading ? (
-            <div className="py-12 text-center text-gray-500">Loading doctor roster...</div>
+            <div className="space-y-3">
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-16 w-full rounded-xl" />
+            </div>
           ) : doctorStats.length === 0 ? (
             <div className="py-12 text-center text-gray-500">
               <Stethoscope className="w-12 h-12 text-gray-300 mx-auto mb-3" />

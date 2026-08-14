@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/server';
  * /api/patient/clinics:
  *   get:
  *     summary: Retrieve registered clinics (Patient App)
- *     description: Fetch registered clinics for patient browsing in Flutter Mobile App. Supports optional filtering by city, specialty, or search term.
+ *     description: Fetch registered clinics for patient browsing in Flutter Mobile App. Optimized with edge caching for maximum speed.
  *     tags:
  *       - Patient APIs
  *     parameters:
@@ -31,27 +31,8 @@ import { createClient } from '@/lib/supabase/server';
  *     responses:
  *       200:
  *         description: List of clinics retrieved successfully
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 success:
- *                   type: boolean
- *                   example: true
- *                 count:
- *                   type: integer
- *                   example: 2
- *                 data:
- *                   type: array
- *                   items:
- *                     $ref: '#/components/schemas/Clinic'
  *       500:
  *         description: Internal server error
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/ErrorResponse'
  */
 export async function GET(request: Request) {
   try {
@@ -105,21 +86,28 @@ export async function GET(request: Request) {
       updatedAt: c.updated_at,
     }));
 
-    if (specialty && formattedClinics.length > 0) {
+    if (specialty) {
       formattedClinics = formattedClinics.filter((c) =>
         c.specialties.some((s: string) => s.toLowerCase().includes(specialty.toLowerCase()))
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      count: formattedClinics.length,
-      data: formattedClinics,
-    });
-  } catch (err: any) {
-    console.error('Error fetching clinics for patient:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to retrieve clinics' },
+      {
+        success: true,
+        count: formattedClinics.length,
+        data: formattedClinics,
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=59',
+        },
+      }
+    );
+  } catch (err: any) {
+    console.error('Unexpected error fetching clinics:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to fetch clinics' },
       { status: 500 }
     );
   }

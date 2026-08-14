@@ -9,6 +9,7 @@ import { Label } from '../ui/label';
 import { Card } from '../ui/card';
 import { Textarea } from '../ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { Skeleton } from '../ui/skeleton';
 import { toast } from 'sonner';
 
 interface ClinicSettingsProps {
@@ -111,9 +112,27 @@ export function ClinicSettings({ clinicData: initialClinicData }: ClinicSettings
 
   if (loading) {
     return (
-      <div className="py-20 text-center text-gray-500">
-        <div className="w-10 h-10 border-4 border-teal-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-        <p>Loading clinic settings...</p>
+      <div className="space-y-6 max-w-4xl">
+        <div>
+          <Skeleton className="h-8 w-64 mb-2" />
+          <Skeleton className="h-4 w-96" />
+        </div>
+        <Card className="p-6 space-y-4">
+          <Skeleton className="h-6 w-48 mb-4" />
+          <Skeleton className="h-12 w-full rounded-xl" />
+          <div className="grid grid-cols-2 gap-4">
+            <Skeleton className="h-12 w-full rounded-xl" />
+            <Skeleton className="h-12 w-full rounded-xl" />
+          </div>
+          <Skeleton className="h-20 w-full rounded-xl" />
+        </Card>
+        <Card className="p-6 space-y-4">
+          <Skeleton className="h-6 w-48 mb-4" />
+          <div className="grid grid-cols-2 gap-4">
+            <Skeleton className="h-12 w-full rounded-xl" />
+            <Skeleton className="h-12 w-full rounded-xl" />
+          </div>
+        </Card>
       </div>
     );
   }

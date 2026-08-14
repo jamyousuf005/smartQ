@@ -80,15 +80,28 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
     setIsSubmitting(true);
 
     try {
-      const serverFormData = new FormData();
-      serverFormData.append('data', JSON.stringify(result.data));
-      if (imageFile) {
-        serverFormData.append('image', imageFile);
-      }
+      const payload = {
+        name: result.data.name,
+        qualification: result.data.qualification,
+        experience: Number(result.data.experience),
+        specialization: result.data.specialization,
+        consultationFee: Number(result.data.consultationFee),
+        avgServiceDuration: Number(result.data.avgServiceDuration),
+        workingDays: result.data.workingDays,
+        startTime: result.data.startTime,
+        endTime: result.data.endTime,
+        maxTokensPerDay: Number(result.data.maxTokensPerDay || 30),
+      };
 
-      if (initialData) {
-        const { updateDoctor } = await import('@/lib/actions/doctor.actions');
-        const response = await updateDoctor(initialData._id, serverFormData);
+      const docId = initialData?.id || initialData?._id;
+
+      if (docId) {
+        const res = await fetch(`/api/admin/doctors/${docId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const response = await res.json();
 
         if (response.success) {
           toast.success('Doctor updated successfully!');
@@ -97,8 +110,12 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
           toast.error(response.error || 'Failed to update doctor');
         }
       } else {
-        const { addDoctor } = await import('@/lib/actions/doctor.actions');
-        const response = await addDoctor(serverFormData);
+        const res = await fetch('/api/admin/doctors', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const response = await res.json();
 
         if (response.success) {
           toast.success('Doctor added successfully!');

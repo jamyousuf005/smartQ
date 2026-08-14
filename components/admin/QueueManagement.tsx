@@ -17,6 +17,7 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { Skeleton } from '../ui/skeleton';
 import { toast } from 'sonner';
 
 interface DoctorItem {
@@ -122,9 +123,22 @@ export function QueueManagement() {
 
   if (loading) {
     return (
-      <div className="py-20 text-center text-gray-500">
-        <div className="w-10 h-10 border-4 border-teal-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-        <p>Loading real doctor queue management...</p>
+      <div className="space-y-6">
+        <div>
+          <Skeleton className="h-8 w-64 mb-2" />
+          <Skeleton className="h-4 w-96" />
+        </div>
+        <Card className="p-6">
+          <Skeleton className="h-4 w-40 mb-3" />
+          <Skeleton className="h-12 w-full rounded-xl" />
+        </Card>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((n) => (
+            <Card key={n} className="p-4">
+              <Skeleton className="h-16 w-full" />
+            </Card>
+          ))}
+        </div>
       </div>
     );
   }

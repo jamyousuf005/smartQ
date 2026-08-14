@@ -11,6 +11,7 @@ export const getApiDocs = async () => {
         description: 'REST API documentation separated into Patient Mobile App APIs and Admin / Receptionist Web Dashboard APIs.',
       },
       tags: [
+        { name: '0. Dev Testing & User Session', description: '🧪 Developer Helper: Test user profiles, tokens, clinics & doctors by Supabase User UUID' },
         { name: 'Patient APIs', description: 'Endpoints for Flutter Mobile App (Browse registered clinics, doctors, search, and book tokens)' },
         { name: 'Admin / Receptionist APIs', description: 'Endpoints for Web Dashboard (Clinic onboarding, doctor management, queue operations)' },
       ],

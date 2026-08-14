@@ -105,11 +105,18 @@ export async function GET(request: Request) {
       updatedAt: doc.updated_at,
     }));
 
-    return NextResponse.json({
-      success: true,
-      count: formattedDoctors.length,
-      data: formattedDoctors,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        count: formattedDoctors.length,
+        data: formattedDoctors,
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=59',
+        },
+      }
+    );
   } catch (err: any) {
     console.error('Error fetching doctors for patient:', err);
     return NextResponse.json(

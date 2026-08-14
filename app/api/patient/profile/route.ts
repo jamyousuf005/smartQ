@@ -119,20 +119,24 @@ export async function GET(request: Request) {
       );
     }
 
+    const profileData: Record<string, any> = {
+      id: profile.id,
+      name: profile.name,
+      email: profile.email,
+      phone: profile.phone || '',
+      role: profile.role,
+      isAccountVerified: profile.is_account_verified || false,
+      createdAt: profile.created_at,
+      updatedAt: profile.updated_at,
+    };
+
+    if (profile.role === 'admin') {
+      profileData.clinicId = profile.clinic_id || null;
+    }
+
     return NextResponse.json({
       success: true,
-      data: {
-        id: profile.id,
-        clerkId: profile.clerk_id,
-        name: profile.name,
-        email: profile.email,
-        phone: profile.phone || '',
-        role: profile.role,
-        isAccountVerified: profile.is_account_verified || false,
-        clinicId: profile.clinic_id || null,
-        createdAt: profile.created_at,
-        updatedAt: profile.updated_at,
-      },
+      data: profileData,
     });
   } catch (err: any) {
     console.error('Error fetching patient profile:', err);
@@ -192,20 +196,24 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const updatedProfileData: Record<string, any> = {
+      id: updatedProfile.id,
+      name: updatedProfile.name,
+      email: updatedProfile.email,
+      phone: updatedProfile.phone || '',
+      role: updatedProfile.role,
+      isAccountVerified: updatedProfile.is_account_verified || false,
+      createdAt: updatedProfile.created_at,
+      updatedAt: updatedProfile.updated_at,
+    };
+
+    if (updatedProfile.role === 'admin') {
+      updatedProfileData.clinicId = updatedProfile.clinic_id || null;
+    }
+
     return NextResponse.json({
       success: true,
-      data: {
-        id: updatedProfile.id,
-        clerkId: updatedProfile.clerk_id,
-        name: updatedProfile.name,
-        email: updatedProfile.email,
-        phone: updatedProfile.phone || '',
-        role: updatedProfile.role,
-        isAccountVerified: updatedProfile.is_account_verified || false,
-        clinicId: updatedProfile.clinic_id || null,
-        createdAt: updatedProfile.created_at,
-        updatedAt: updatedProfile.updated_at,
-      },
+      data: updatedProfileData,
     });
   } catch (err: any) {
     console.error('Error updating patient profile:', err);

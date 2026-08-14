@@ -14,11 +14,10 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
+import { Skeleton } from '../ui/skeleton';
 import { AddDoctorDialog } from './AddDoctorDialog';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
 import { toast } from 'sonner';
-
-
 
 export function DoctorManagement() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -34,9 +33,9 @@ export function DoctorManagement() {
   const fetchDoctors = async () => {
     setIsLoading(true);
     try {
-      const { getClinicDoctors } = await import('@/lib/actions/doctor.actions');
-      const response = await getClinicDoctors();
-      if (response.success) {
+      const res = await fetch('/api/admin/doctors');
+      const response = await res.json();
+      if (response.success && Array.isArray(response.data)) {
         setDoctors(response.data);
       }
     } catch (error) {
@@ -47,17 +46,17 @@ export function DoctorManagement() {
   };
 
   const filteredDoctors = doctors.filter(doctor =>
-    doctor.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    doctor.specialization.toLowerCase().includes(searchQuery.toLowerCase())
+    (doctor.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (doctor.specialization || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const handleDelete = async (doctorId: string) => {
     if (confirm('Are you sure you want to delete this doctor?')) {
       try {
-        const { deleteDoctor } = await import('@/lib/actions/doctor.actions');
-        const response = await deleteDoctor(doctorId);
+        const res = await fetch(`/api/admin/doctors/${doctorId}`, { method: 'DELETE' });
+        const response = await res.json();
         if (response.success) {
-          setDoctors(doctors.filter(d => d._id !== doctorId));
+          setDoctors(doctors.filter(d => (d.id || d._id) !== doctorId));
           toast.success('Doctor deleted successfully');
         } else {
           toast.error(response.error || 'Failed to delete doctor');
@@ -70,7 +69,7 @@ export function DoctorManagement() {
 
   const handleSaveDoctor = (savedDoctor: any) => {
     if (editingDoctor) {
-      setDoctors(doctors.map(d => d._id === savedDoctor._id ? savedDoctor : d));
+      setDoctors(doctors.map(d => (d.id || d._id) === (savedDoctor.id || savedDoctor._id) ? savedDoctor : d));
     } else {
       setDoctors([savedDoctor, ...doctors]);
     }
@@ -83,7 +82,7 @@ export function DoctorManagement() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
         <div>
-          <h2 className="text-2xl text-gray-900">Doctor Management</h2>
+          <h2 className="text-2xl text-gray-900 font-bold">Doctor Management</h2>
           <p className="text-gray-500 mt-1">Manage your clinic's doctors and their schedules</p>
         </div>
         <Button
@@ -104,7 +103,11 @@ export function DoctorManagement() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-blue-700 mb-1">Total Doctors</p>
-              <p className="text-3xl text-blue-900">{doctors.length}</p>
+              {isLoading ? (
+                <Skeleton className="h-8 w-12 bg-blue-200/60" />
+              ) : (
+                <p className="text-3xl text-blue-900 font-bold">{doctors.length}</p>
+              )}
             </div>
             <div className="w-12 h-12 bg-blue-500 rounded-2xl flex items-center justify-center">
               <Calendar className="w-6 h-6 text-white" />
@@ -116,7 +119,11 @@ export function DoctorManagement() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-green-700 mb-1">Active Today</p>
-              <p className="text-3xl text-green-900">4</p>
+              {isLoading ? (
+                <Skeleton className="h-8 w-12 bg-green-200/60" />
+              ) : (
+                <p className="text-3xl text-green-900 font-bold">{doctors.length}</p>
+              )}
             </div>
             <div className="w-12 h-12 bg-green-500 rounded-2xl flex items-center justify-center">
               <Star className="w-6 h-6 text-white" />
@@ -128,7 +135,11 @@ export function DoctorManagement() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-purple-700 mb-1">Avg Rating</p>
-              <p className="text-3xl text-purple-900">4.7</p>
+              {isLoading ? (
+                <Skeleton className="h-8 w-12 bg-purple-200/60" />
+              ) : (
+                <p className="text-3xl text-purple-900 font-bold">4.9</p>
+              )}
             </div>
             <div className="w-12 h-12 bg-purple-500 rounded-2xl flex items-center justify-center">
               <Star className="w-6 h-6 text-white fill-white" />
@@ -149,11 +160,71 @@ export function DoctorManagement() {
         />
       </div>
 
-      {/* Doctors Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {/* Doctors Grid Skeleton, Empty State, or Content */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {[1, 2].map((n) => (
+            <Card key={n} className="p-6 space-y-4">
+              {/* Header: Avatar + Info */}
+              <div className="flex gap-4 mb-2">
+                <Skeleton className="w-20 h-20 rounded-2xl flex-shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-6 w-36" />
+                  <Skeleton className="h-4 w-20" />
+                  <Skeleton className="h-4 w-32" />
+                </div>
+              </div>
+
+              {/* Specialization Badge */}
+              <Skeleton className="h-6 w-28 rounded-full mb-4" />
+
+              {/* Fee & Duration */}
+              <div className="grid grid-cols-2 gap-3 mb-4">
+                <Skeleton className="h-5 w-24" />
+                <Skeleton className="h-5 w-32" />
+              </div>
+
+              {/* Working Days */}
+              <div className="mb-4">
+                <Skeleton className="h-3 w-20 mb-2" />
+                <div className="flex gap-1">
+                  {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                    <Skeleton key={d} className="flex-1 h-8 rounded-lg" />
+                  ))}
+                </div>
+              </div>
+
+              {/* Timing Bar */}
+              <Skeleton className="h-11 w-full rounded-xl mb-4" />
+
+              {/* Action Buttons */}
+              <div className="flex gap-2">
+                <Skeleton className="h-10 flex-1 rounded-xl" />
+                <Skeleton className="h-10 flex-1 rounded-xl" />
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : filteredDoctors.length === 0 ? (
+        <Card className="p-12 text-center border-dashed border-2 border-gray-200">
+          <p className="text-lg font-semibold text-gray-900 mb-1">No doctors found</p>
+          <p className="text-sm text-gray-500 mb-4">Click "Add Doctor" above to register your clinic's first doctor.</p>
+          <Button
+            onClick={() => {
+              setEditingDoctor(null);
+              setShowAddDialog(true);
+            }}
+            className="bg-teal-600 text-white hover:bg-teal-700"
+          >
+            <Plus className="w-4 h-4 mr-2" />
+            Add Doctor Now
+          </Button>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {filteredDoctors.map((doctor, index) => (
           <motion.div
-            key={doctor._id}
+            key={doctor.id || doctor._id || index}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.05 }}
@@ -169,15 +240,15 @@ export function DoctorManagement() {
                 </div>
                 
                 <div className="flex-1 min-w-0">
-                  <h3 className="text-lg text-gray-900 mb-1">{doctor.name}</h3>
+                  <h3 className="text-lg text-gray-900 font-bold mb-1">{doctor.name}</h3>
                   <p className="text-sm text-gray-600 mb-2">{doctor.qualification}</p>
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-1">
                       <Star className="w-4 h-4 fill-yellow-400 text-yellow-400" />
-                      <span className="text-sm">{doctor.rating}</span>
+                      <span className="text-sm font-semibold">{doctor.rating || 4.9}</span>
                     </div>
                     <span className="text-gray-300">•</span>
-                    <span className="text-sm text-gray-600">{doctor.experience} years</span>
+                    <span className="text-sm text-gray-600">{doctor.experience} years exp</span>
                   </div>
                 </div>
               </div>
@@ -188,23 +259,23 @@ export function DoctorManagement() {
 
               <div className="grid grid-cols-2 gap-3 mb-4 text-sm">
                 <div className="flex items-center gap-2 text-gray-600">
-                  <DollarSign className="w-4 h-4" />
-                  <span>PKR {doctor.consultationFee}</span>
+                  <DollarSign className="w-4 h-4 text-teal-600" />
+                  <span className="font-medium">PKR {doctor.consultationFee}</span>
                 </div>
                 <div className="flex items-center gap-2 text-gray-600">
-                  <Clock className="w-4 h-4" />
-                  <span>{doctor.avgServiceDuration} mins</span>
+                  <Clock className="w-4 h-4 text-teal-600" />
+                  <span>{doctor.avgServiceDuration} mins / patient</span>
                 </div>
               </div>
 
               <div className="mb-4">
-                <p className="text-xs text-gray-500 mb-2">Working Days</p>
+                <p className="text-xs text-gray-500 mb-2 font-medium">Working Days</p>
                 <div className="flex gap-1">
                   {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
                     <div
                       key={day}
-                      className={`flex-1 h-8 rounded-lg flex items-center justify-center text-xs ${
-                        doctor.workingDays.includes(day)
+                      className={`flex-1 h-8 rounded-lg flex items-center justify-center text-xs font-medium ${
+                        (doctor.workingDays || []).includes(day)
                           ? 'bg-teal-600 text-white'
                           : 'bg-gray-100 text-gray-400'
                       }`}
@@ -217,7 +288,7 @@ export function DoctorManagement() {
 
               <div className="flex items-center gap-2 text-sm text-gray-600 bg-blue-50 p-3 rounded-xl mb-4">
                 <Clock className="w-4 h-4 text-blue-600" />
-                <span>{doctor.startTime} - {doctor.endTime}</span>
+                <span>Timing: {doctor.startTime} - {doctor.endTime}</span>
               </div>
 
               <div className="flex gap-2">
@@ -235,7 +306,7 @@ export function DoctorManagement() {
                 <Button
                   variant="outline"
                   className="flex-1 border-red-600 text-red-600 hover:bg-red-50"
-                  onClick={() => handleDelete(doctor._id)}
+                  onClick={() => handleDelete(doctor.id || doctor._id)}
                 >
                   <Trash2 className="w-4 h-4 mr-2" />
                   Delete
@@ -245,6 +316,7 @@ export function DoctorManagement() {
           </motion.div>
         ))}
       </div>
+      )}
 
       {/* Add/Edit Doctor Dialog */}
       {showAddDialog && (
