@@ -16,6 +16,8 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
  *           type: string
  *         required: false
  *         description: "(Dev Testing Only) Optional user UUID to fetch specific profile"
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Profile retrieved successfully
@@ -54,9 +56,22 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
  *               phone:
  *                 type: string
  *                 example: "+92 300 9876543"
+ *               gender:
+ *                 type: string
+ *                 example: "female"
+ *               dob:
+ *                 type: string
+ *                 format: date
+ *                 example: "1990-05-15"
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: "jane@example.com"
  *               userId:
  *                 type: string
  *                 description: "(Dev Testing Only) Optional user UUID to update specific profile"
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Profile updated successfully
@@ -121,15 +136,11 @@ export async function GET(request: Request) {
         targetProfile = patientProf;
       }
     } else {
-      // 3. Unauthenticated dev testing: fetch default patient profile
-      const { data: defaultPatient } = await queryClient
-        .from('profiles')
-        .select('*')
-        .eq('role', 'patient')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single();
-      targetProfile = defaultPatient;
+      // 3. Unauthenticated request: Return 401 instead of fetching a default patient profile
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Please pass a valid Bearer token.' },
+        { status: 401 }
+      );
     }
 
     if (!targetProfile) {
@@ -146,6 +157,8 @@ export async function GET(request: Request) {
         name: targetProfile.name,
         email: targetProfile.email,
         phone: targetProfile.phone || '',
+        gender: targetProfile.gender || null,
+        dob: targetProfile.dob || null,
         role: 'patient',
         isAccountVerified: targetProfile.is_account_verified || false,
         createdAt: targetProfile.created_at,
@@ -164,7 +177,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const { name, phone, userId: devUserId } = body;
+    const { name, phone, gender, dob, email, userId: devUserId } = body;
 
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -184,6 +197,9 @@ export async function PATCH(request: Request) {
     const updatePayload: Record<string, any> = {};
     if (name) updatePayload.name = name;
     if (phone !== undefined) updatePayload.phone = phone;
+    if (gender !== undefined) updatePayload.gender = gender;
+    if (dob !== undefined) updatePayload.dob = dob;
+    if (email !== undefined) updatePayload.email = email;
 
     if (Object.keys(updatePayload).length === 0) {
       return NextResponse.json(
@@ -215,6 +231,8 @@ export async function PATCH(request: Request) {
       name: updatedProfile.name,
       email: updatedProfile.email,
       phone: updatedProfile.phone || '',
+      gender: updatedProfile.gender || null,
+      dob: updatedProfile.dob || null,
       role: updatedProfile.role,
       isAccountVerified: updatedProfile.is_account_verified || false,
       createdAt: updatedProfile.created_at,

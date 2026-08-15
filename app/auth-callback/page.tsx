@@ -13,11 +13,21 @@ export default function AuthCallback() {
       let attempts = 0;
       while (attempts < 5) {
         try {
-          const { data: { user }, error: userError } = await supabase.auth.getUser();
-          if (userError || !user) {
+          const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+          const user = session?.user;
+          if (sessionError || !user || !session) {
             router.push('/');
             return;
           }
+
+          // In Development: Print the JWT token to the Next.js server terminal for Swagger testing
+          try {
+            await fetch('/api/dev/log-token', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: session.access_token, email: user.email })
+            });
+          } catch (e) {}
 
           const { data: profile, error: profileError } = await supabase
             .from('profiles')

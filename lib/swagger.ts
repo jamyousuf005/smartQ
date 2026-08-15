@@ -16,6 +16,13 @@ export const getApiDocs = async () => {
         { name: 'Admin / Receptionist APIs', description: 'Endpoints for Web Dashboard (Clinic onboarding, doctor management, queue operations)' },
       ],
       components: {
+        securitySchemes: {
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+          },
+        },
         schemas: {
           Profile: {
             type: 'object',
@@ -26,6 +33,8 @@ export const getApiDocs = async () => {
               role: { type: 'string', enum: ['patient', 'admin'], example: 'admin' },
               email: { type: 'string', format: 'email', example: 'admin@clinic.com' },
               phone: { type: 'string', example: '+92 300 1234567' },
+              gender: { type: 'string', enum: ['male', 'female', 'other'], nullable: true, example: 'female' },
+              dob: { type: 'string', format: 'date', nullable: true, example: '1990-05-15' },
               isAccountVerified: { type: 'boolean', example: true },
               clinicId: { type: 'string', format: 'uuid', nullable: true, example: 'c1010101-0000-0000-0000-000000000001' },
               createdAt: { type: 'string', format: 'date-time' },
