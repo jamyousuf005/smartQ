@@ -95,6 +95,8 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
 
     io.to(`doctor:${doctorId}`).emit('token:created', responsePayload);
     io.to(`clinic:${clinicId}`).emit('queue:updated', { doctorId, tokenNumber });
+    io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
+    io.to(`clinic:${clinicId}`).emit('ETA_UPDATED', { doctorId, clinicId });
 
     res.status(201).json({ success: true, message: `Walk-in Token #${token.token_number} issued successfully!`, data: responsePayload });
   } catch (err) {
@@ -190,6 +192,8 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
 
     io.to(`doctor:${doctorId}`).emit('token:created', responsePayload);
     io.to(`clinic:${clinicId}`).emit('queue:updated', { doctorId, tokenNumber });
+    io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
+    io.to(`clinic:${clinicId}`).emit('ETA_UPDATED', { doctorId, clinicId });
 
     res.status(201).json({ success: true, message: `Token #${token.token_number} booked successfully!`, data: responsePayload });
   } catch (err) {
@@ -355,6 +359,8 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
       clinicId: token.clinic_id,
       cancelledTokenNumber: token.token_number,
     });
+    io.to(`doctor:${token.doctor_id}`).emit('ETA_UPDATED', { doctorId: token.doctor_id, clinicId: token.clinic_id });
+    io.to(`clinic:${token.clinic_id}`).emit('ETA_UPDATED', { doctorId: token.doctor_id, clinicId: token.clinic_id });
 
     res.json({
       success: true,

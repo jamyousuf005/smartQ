@@ -46,6 +46,24 @@ doctorsRouter.patch('/:id/availability', requireAuth, async (req, res) => {
       reason: reason || '',
       message: statusMessage,
     });
+    
+    const srsEvent = isAvailable ? 'DOCTOR_AVAILABLE' : 'DOCTOR_UNAVAILABLE';
+    io.to(`doctor:${doctor.id}`).emit(srsEvent, {
+      doctorId: doctor.id,
+      clinicId: doctor.clinic_id,
+      doctorName: doctor.name,
+      isAvailable,
+      reason: reason || '',
+      message: statusMessage,
+    });
+    io.to(`clinic:${doctor.clinic_id}`).emit(srsEvent, {
+      doctorId: doctor.id,
+      clinicId: doctor.clinic_id,
+      doctorName: doctor.name,
+      isAvailable,
+      reason: reason || '',
+      message: statusMessage,
+    });
 
     res.json({
       success: true,

@@ -156,13 +156,19 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
         const patientName = nextToken.walk_in_patient_name || nextToken.profiles?.name || 'Patient';
         message = `Now serving Token #${nextToken.token_number} (${patientName})!`;
 
-        io.to(`doctor:${doctorId}`).emit('patient:called', {
+        io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', {
           tokenId: nextToken.id,
           tokenNumber: nextToken.token_number,
           patientName,
           doctorName: doctor.name,
         });
-        console.log(`📢 Emitted 'patient:called' to room 'doctor:${doctorId}'`);
+        io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', {
+          tokenId: nextToken.id,
+          tokenNumber: nextToken.token_number,
+          patientName,
+          doctorName: doctor.name,
+        });
+        console.log(`📢 Emitted 'TOKEN_CALLED' to room 'doctor:${doctorId}' and 'clinic:${clinicId}'`);
       } else {
         await queryClient
           .from('queues')
@@ -208,6 +214,26 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     io.to(`doctor:${doctorId}`).emit('queue:updated', queueState);
     io.to(`clinic:${clinicId}`).emit('queue:updated', queueState);
     console.log(`📢 Emitted 'queue:updated' to rooms doctor:${doctorId} and clinic:${clinicId}`);
+
+    // SRS Specific Events
+    let srsEvent = null;
+    if (action === 'start-queue') srsEvent = 'QUEUE_STARTED';
+    if (action === 'pause-queue') srsEvent = 'QUEUE_PAUSED';
+    if (action === 'resume-queue') srsEvent = 'QUEUE_RESUMED';
+    if (action === 'skip-patient') srsEvent = 'TOKEN_SKIPPED';
+    if (action === 'next-patient') {
+      if (updatedToken) {
+        srsEvent = 'TOKEN_COMPLETED'; // The previous token was completed
+      } else {
+        srsEvent = 'QUEUE_COMPLETED'; // No tokens left to serve
+      }
+    }
+
+    if (srsEvent) {
+      io.to(`doctor:${doctorId}`).emit(srsEvent, queueState);
+      io.to(`clinic:${clinicId}`).emit(srsEvent, queueState);
+      console.log(`📢 Emitted SRS Event '${srsEvent}' to rooms doctor:${doctorId} and clinic:${clinicId}`);
+    }
 
     return res.json({ success: true, data: queueState });
   } catch (err) {

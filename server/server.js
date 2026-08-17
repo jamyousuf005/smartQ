@@ -3,6 +3,9 @@ import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import 'dotenv/config';
+import { createAdapter } from '@socket.io/redis-adapter';
+import Redis from 'ioredis';
+
 
 import { queueRouter } from './routes/queue.js';
 import { tokensRouter } from './routes/tokens.js';
@@ -24,6 +27,19 @@ const io = new Server(server, {
   },
   transports: ['websocket'], // Disable polling for a pure WebSocket connection
 });
+
+if (process.env.REDIS_URL) {
+  const pubClient = new Redis(process.env.REDIS_URL);
+  const subClient = pubClient.duplicate();
+  
+  pubClient.on('error', (err) => console.error('Redis Pub Client Error', err));
+  subClient.on('error', (err) => console.error('Redis Sub Client Error', err));
+
+  io.adapter(createAdapter(pubClient, subClient));
+  console.log('🔗 Redis Pub/Sub Adapter connected to Socket.io');
+} else {
+  console.log('⚠️ No REDIS_URL found. Socket.io running in isolated memory mode.');
+}
 
 // Make io accessible in routes
 app.set('io', io);
