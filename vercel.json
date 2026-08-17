@@ -1,0 +1,28 @@
+{
+  "rewrites": [
+    {
+      "source": "/socket.io/(.*)",
+      "destination": "/api/express"
+    },
+    {
+      "source": "/api/admin/queue/(.*)",
+      "destination": "/api/express"
+    },
+    {
+      "source": "/api/admin/tokens/(.*)",
+      "destination": "/api/express"
+    },
+    {
+      "source": "/api/admin/doctors/(.*)",
+      "destination": "/api/express"
+    },
+    {
+      "source": "/api/patient/tokens/(.*)",
+      "destination": "/api/express"
+    },
+    {
+      "source": "/api/patient/tokens",
+      "destination": "/api/express"
+    }
+  ]
+}

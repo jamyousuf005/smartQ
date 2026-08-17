@@ -3,18 +3,18 @@ import { createSwaggerSpec } from 'next-swagger-doc';
 export const getApiDocs = async () => {
   const spec = createSwaggerSpec({
     apiFolder: 'app/api',
-    definition: {
-      openapi: '3.0.0',
-      info: {
-        title: 'ClinicQ Healthcare API Documentation',
-        version: '1.0.0',
-        description: 'REST API documentation separated into Patient Mobile App APIs and Admin / Receptionist Web Dashboard APIs.',
-      },
-      tags: [
-        { name: '0. Dev Testing & User Session', description: '🧪 Developer Helper: Test user profiles, tokens, clinics & doctors by Supabase User UUID' },
-        { name: 'Patient APIs', description: 'Endpoints for Flutter Mobile App (Browse registered clinics, doctors, search, and book tokens)' },
-        { name: 'Admin / Receptionist APIs', description: 'Endpoints for Web Dashboard (Clinic onboarding, doctor management, queue operations)' },
-      ],
+      definition: {
+        openapi: '3.0.0',
+        info: {
+          title: 'ClinicQ Healthcare API Documentation',
+          version: '1.0.0',
+          description: 'REST API documentation separated into Patient Mobile App APIs and Admin / Receptionist Web Dashboard APIs.',
+        },
+        tags: [
+          { name: '0. Dev Testing & User Session', description: '🧪 Developer Helper: Test user profiles, tokens, clinics & doctors by Supabase User UUID' },
+          { name: 'Patient APIs', description: 'Endpoints for Flutter Mobile App (Browse registered clinics, doctors, search, and book tokens)' },
+          { name: 'Admin / Receptionist APIs', description: 'Endpoints for Web Dashboard (Clinic onboarding, doctor management, queue operations)' },
+        ],
       components: {
         securitySchemes: {
           bearerAuth: {

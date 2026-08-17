@@ -4,6 +4,10 @@ import { Server } from 'socket.io';
 import cors from 'cors';
 import 'dotenv/config';
 
+import { queueRouter } from './routes/queue.js';
+import { tokensRouter } from './routes/tokens.js';
+import { doctorsRouter } from './routes/doctors.js';
+
 const app = express();
 const server = http.createServer(app);
 const PORT = process.env.PORT || 8001;
@@ -12,13 +16,23 @@ const PORT = process.env.PORT || 8001;
 app.use(cors());
 app.use(express.json());
 
-// Socket.io initialization
+// Socket.io initialization (forces websocket transport, disabling polling)
 const io = new Server(server, {
   cors: {
     origin: '*',
-    methods: ['GET', 'POST', 'PATCH'],
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
   },
+  transports: ['websocket'], // Disable polling for a pure WebSocket connection
 });
+
+// Make io accessible in routes
+app.set('io', io);
+
+// API Routes
+app.use('/api/admin/queue', queueRouter);
+app.use('/api/patient/tokens', tokensRouter);
+app.use('/api/admin/tokens', tokensRouter); // tokensRouter handles /walk-in
+app.use('/api/admin/doctors', doctorsRouter);
 
 io.on('connection', (socket) => {
   console.log(`⚡ Socket connected: ${socket.id}`);
@@ -50,7 +64,7 @@ io.on('connection', (socket) => {
   });
 });
 
-// Broadcast helper HTTP endpoint for Next.js backend to emit socket events
+// Backward compatibility or internal usage if Next.js still needs to broadcast
 app.post('/broadcast-event', (req, res) => {
   const { event, room, data } = req.body;
 
@@ -70,10 +84,15 @@ app.post('/broadcast-event', (req, res) => {
 });
 
 // Basic health check
-app.get('/', (req, res) => {
-  res.json({ status: 'online', service: 'ClinicQ WebSocket Broadcast Server', port: PORT });
+app.get('/api/express/health', (req, res) => {
+  res.json({ status: 'online', service: 'ClinicQ WebSocket & Express API Server', port: PORT });
 });
 
-server.listen(PORT, () => {
-  console.log(`🚀 ClinicQ WebSocket Server running on port ${PORT}`);
-});
+// Vercel relies on exporting the server instance instead of listening
+if (!process.env.VERCEL) {
+  server.listen(PORT, () => {
+    console.log(`🚀 ClinicQ WebSocket & API Server running on port ${PORT}`);
+  });
+}
+
+export default server;

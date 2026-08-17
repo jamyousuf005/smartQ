@@ -1,0 +1,65 @@
+import express from 'express';
+import { createAdminClient, requireAuth } from '../supabase.js';
+
+export const doctorsRouter = express.Router();
+
+// PATCH /api/doctors/:id/availability
+doctorsRouter.patch('/:id/availability', requireAuth, async (req, res) => {
+  try {
+    const { id: doctorId } = req.params;
+    const { isAvailable, reason } = req.body;
+    const io = req.app.get('io');
+    const user = req.user;
+
+    if (typeof isAvailable !== 'boolean') {
+      return res.status(400).json({ success: false, error: 'Missing boolean parameter: isAvailable' });
+    }
+
+    const queryClient = createAdminClient();
+
+    let clinicId;
+    if (user) {
+      const { data: profile } = await queryClient.from('profiles').select('clinic_id').eq('id', user.id).single();
+      clinicId = profile?.clinic_id;
+    }
+
+    const { data: doctor, error: updateErr } = await queryClient
+      .from('doctors')
+      .update({ is_active: isAvailable, updated_at: new Date().toISOString() })
+      .eq('id', doctorId)
+      .select()
+      .single();
+
+    if (updateErr || !doctor) {
+      return res.status(404).json({ success: false, error: updateErr?.message || 'Doctor record not found' });
+    }
+
+    const statusMessage = isAvailable
+      ? `${doctor.name} is now AVAILABLE for consultations.`
+      : `${doctor.name} has been marked UNAVAILABLE (${reason || 'Temporary break'}).`;
+
+    io.to(`doctor:${doctor.id}`).emit('doctor:availability', {
+      doctorId: doctor.id,
+      clinicId: doctor.clinic_id,
+      doctorName: doctor.name,
+      isAvailable,
+      reason: reason || '',
+      message: statusMessage,
+    });
+
+    res.json({
+      success: true,
+      message: statusMessage,
+      data: {
+        id: doctor.id,
+        name: doctor.name,
+        isAvailable: doctor.is_active,
+        clinicId: doctor.clinic_id,
+        reason: reason || '',
+      },
+    });
+  } catch (err) {
+    console.error('Error updating doctor availability:', err);
+    res.status(500).json({ success: false, error: err.message || 'Failed to update doctor availability' });
+  }
+});

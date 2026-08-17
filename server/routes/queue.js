@@ -1,78 +1,35 @@
-import { NextResponse } from 'next/server';
-import { createClient, createAdminClient } from '@/lib/supabase/server';
-import { broadcastSocketEvent } from '@/lib/socket';
+import express from 'express';
+import { createAdminClient, requireAuth } from '../supabase.js';
 
-/**
- * @swagger
- * /api/admin/queue/control:
- *   patch:
- *     summary: Live Queue Control Operations (Admin Web Dashboard)
- *     description: Receptionist queue management operations (next-patient, skip-patient, pause-queue, resume-queue, start-queue). Automatically advances active patient token, recalculates ETAs, and broadcasts Socket.io events.
- *     tags:
- *       - Admin / Receptionist APIs
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - doctorId
- *               - action
- *             properties:
- *               doctorId:
- *                 type: string
- *                 format: uuid
- *                 example: 'd3030303-0000-0000-0000-000000000003'
- *               action:
- *                 type: string
- *                 enum: [next-patient, skip-patient, pause-queue, resume-queue, start-queue]
- *                 example: 'next-patient'
- *               tokenId:
- *                 type: string
- *                 format: uuid
- *                 description: "Optional specific token ID for skip-patient action"
- *     responses:
- *       200:
- *         description: Queue control operation executed successfully
- *       400:
- *         description: Invalid action or missing parameters
- *       401:
- *         description: Unauthorized
- *       500:
- *         description: Internal server error
- */
+export const queueRouter = express.Router();
 
-export async function PATCH(request: Request) {
+queueRouter.patch('/control', requireAuth, async (req, res) => {
   try {
-    const body = await request.json();
-    const { doctorId, action, tokenId } = body;
+    const { doctorId, action, tokenId } = req.body;
+    const io = req.app.get('io');
 
     if (!doctorId || !action) {
-      return NextResponse.json(
-        { success: false, error: 'Missing required parameters: doctorId and action' },
-        { status: 400 }
-      );
+      return res.status(400).json({ success: false, error: 'Missing required parameters: doctorId and action' });
     }
 
     const validActions = ['next-patient', 'skip-patient', 'pause-queue', 'resume-queue', 'start-queue'];
     if (!validActions.includes(action)) {
-      return NextResponse.json(
-        { success: false, error: `Invalid action '${action}'. Must be one of: ${validActions.join(', ')}` },
-        { status: 400 }
-      );
+      return res.status(400).json({ success: false, error: `Invalid action '${action}'. Must be one of: ${validActions.join(', ')}` });
     }
 
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const user = req.user;
+    const queryClient = createAdminClient();
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('clinic_id')
-      .eq('id', user?.id || '')
-      .single();
-
-    const queryClient = profile?.clinic_id ? supabase : createAdminClient();
+    // Check receptionist profile to get clinicId
+    let clinicId;
+    if (user) {
+      const { data: profile } = await queryClient
+        .from('profiles')
+        .select('clinic_id')
+        .eq('id', user.id)
+        .single();
+      clinicId = profile?.clinic_id;
+    }
 
     const today = new Date().toISOString().split('T')[0];
     const startOfDay = `${today}T00:00:00.000Z`;
@@ -86,13 +43,10 @@ export async function PATCH(request: Request) {
       .single();
 
     if (!doctor) {
-      return NextResponse.json(
-        { success: false, error: 'Doctor record not found' },
-        { status: 404 }
-      );
+      return res.status(404).json({ success: false, error: 'Doctor record not found' });
     }
 
-    const clinicId = doctor.clinic_id;
+    clinicId = clinicId || doctor.clinic_id;
 
     // 2. Fetch or create active Queue row for doctor today
     let { data: queue } = await queryClient
@@ -105,15 +59,13 @@ export async function PATCH(request: Request) {
     if (!queue) {
       const { data: newQueue } = await queryClient
         .from('queues')
-        .insert([
-          {
-            clinic_id: clinicId,
-            doctor_id: doctorId,
-            is_active: true,
-            is_paused: false,
-            date: today,
-          },
-        ])
+        .insert([{
+          clinic_id: clinicId,
+          doctor_id: doctorId,
+          is_active: true,
+          is_paused: false,
+          date: today,
+        }])
         .select()
         .single();
       queue = newQueue;
@@ -122,39 +74,24 @@ export async function PATCH(request: Request) {
     let message = '';
     let updatedToken = null;
 
-    // Action 1: PAUSE QUEUE
     if (action === 'pause-queue') {
-      await queryClient
-        .from('queues')
-        .update({ is_paused: true, updated_at: new Date().toISOString() })
-        .eq('id', queue.id);
+      await queryClient.from('queues').update({ is_paused: true, updated_at: new Date().toISOString() }).eq('id', queue.id);
       message = `Queue for ${doctor.name} is now PAUSED`;
     }
 
-    // Action 2: RESUME QUEUE
     if (action === 'resume-queue') {
-      await queryClient
-        .from('queues')
-        .update({ is_paused: false, updated_at: new Date().toISOString() })
-        .eq('id', queue.id);
+      await queryClient.from('queues').update({ is_paused: false, updated_at: new Date().toISOString() }).eq('id', queue.id);
       message = `Queue for ${doctor.name} has been RESUMED`;
     }
 
-    // Action 3: START QUEUE
     if (action === 'start-queue') {
-      await queryClient
-        .from('queues')
-        .update({ is_active: true, is_paused: false, updated_at: new Date().toISOString() })
-        .eq('id', queue.id);
+      await queryClient.from('queues').update({ is_active: true, is_paused: false, updated_at: new Date().toISOString() }).eq('id', queue.id);
       message = `Daily queue for ${doctor.name} STARTED`;
     }
 
-    // Action 4: SKIP PATIENT
     if (action === 'skip-patient') {
       let targetTokenId = tokenId;
-
       if (!targetTokenId) {
-        // Find current waiting token to skip
         const { data: waitingToken } = await queryClient
           .from('tokens')
           .select('id')
@@ -165,7 +102,6 @@ export async function PATCH(request: Request) {
           .order('token_number', { ascending: true })
           .limit(1)
           .single();
-
         targetTokenId = waitingToken?.id;
       }
 
@@ -183,9 +119,7 @@ export async function PATCH(request: Request) {
       }
     }
 
-    // Action 5: NEXT PATIENT (Advances Queue)
     if (action === 'next-patient') {
-      // Step A: Mark current in_progress token as completed
       await queryClient
         .from('tokens')
         .update({ status: 'completed', updated_at: new Date().toISOString() })
@@ -194,7 +128,6 @@ export async function PATCH(request: Request) {
         .gte('created_at', startOfDay)
         .lte('created_at', endOfDay);
 
-      // Step B: Find next waiting token
       const { data: nextToken } = await queryClient
         .from('tokens')
         .select('*, profiles(name, phone)')
@@ -207,7 +140,6 @@ export async function PATCH(request: Request) {
         .single();
 
       if (nextToken) {
-        // Update next token to in_progress
         const { data: inProgress } = await queryClient
           .from('tokens')
           .update({ status: 'in_progress', updated_at: new Date().toISOString() })
@@ -215,24 +147,23 @@ export async function PATCH(request: Request) {
           .select()
           .single();
 
-        // Update queue current_token_id
         await queryClient
           .from('queues')
           .update({ current_token_id: nextToken.id, updated_at: new Date().toISOString() })
           .eq('id', queue.id);
 
         updatedToken = inProgress;
-        message = `Now serving Token #${nextToken.token_number} (${nextToken.walk_in_patient_name || nextToken.profiles?.name || 'Patient'})!`;
+        const patientName = nextToken.walk_in_patient_name || nextToken.profiles?.name || 'Patient';
+        message = `Now serving Token #${nextToken.token_number} (${patientName})!`;
 
-        // Broadcast specific patient call event
-        broadcastSocketEvent('patient:called', {
+        io.to(`doctor:${doctorId}`).emit('patient:called', {
           tokenId: nextToken.id,
           tokenNumber: nextToken.token_number,
-          patientName: nextToken.walk_in_patient_name || nextToken.profiles?.name || 'Patient',
+          patientName,
           doctorName: doctor.name,
-        }, `doctor:${doctorId}`);
+        });
+        console.log(`📢 Emitted 'patient:called' to room 'doctor:${doctorId}'`);
       } else {
-        // No remaining waiting tokens
         await queryClient
           .from('queues')
           .update({ current_token_id: null, updated_at: new Date().toISOString() })
@@ -241,7 +172,6 @@ export async function PATCH(request: Request) {
       }
     }
 
-    // Fetch refreshed queue & tokens summary
     const { count: remainingWaiting } = await queryClient
       .from('tokens')
       .select('id', { count: 'exact', head: true })
@@ -261,6 +191,8 @@ export async function PATCH(request: Request) {
       .limit(1)
       .single();
 
+    const currentTokenPatientName = currentToken?.walk_in_patient_name || (currentToken?.profiles)?.name || null;
+
     const queueState = {
       doctorId,
       doctorName: doctor.name,
@@ -268,24 +200,18 @@ export async function PATCH(request: Request) {
       actionExecuted: action,
       message,
       currentTokenNumber: currentToken?.token_number || null,
-      currentTokenPatientName: currentToken?.walk_in_patient_name || (currentToken?.profiles as any)?.name || null,
+      currentTokenPatientName,
       tokensRemaining: remainingWaiting || 0,
       updatedToken,
     };
 
-    // Broadcast real-time Socket.io update to Web Display & Mobile App
-    broadcastSocketEvent('queue:updated', queueState, `doctor:${doctorId}`);
-    broadcastSocketEvent('queue:updated', queueState, `clinic:${clinicId}`);
+    io.to(`doctor:${doctorId}`).emit('queue:updated', queueState);
+    io.to(`clinic:${clinicId}`).emit('queue:updated', queueState);
+    console.log(`📢 Emitted 'queue:updated' to rooms doctor:${doctorId} and clinic:${clinicId}`);
 
-    return NextResponse.json({
-      success: true,
-      data: queueState,
-    });
-  } catch (err: any) {
+    return res.json({ success: true, data: queueState });
+  } catch (err) {
     console.error('Error executing queue control:', err);
-    return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to execute queue control' },
-      { status: 500 }
-    );
+    return res.status(500).json({ success: false, error: err.message || 'Failed to execute queue control' });
   }
-}
+});
