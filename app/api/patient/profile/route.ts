@@ -138,7 +138,7 @@ export async function GET(request: Request) {
     } else {
       // 3. Unauthenticated request: Return 401 instead of fetching a default patient profile
       return NextResponse.json(
-        { success: false, error: 'Unauthorized: Please pass a valid Bearer token.' },
+        { success: false, error: 'Unauthorized:  pass a valid Bearer token.' },
         { status: 401 }
       );
     }

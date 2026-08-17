@@ -63,9 +63,9 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       .select()
       .single();
 
-    if (insertErr || !token) throw insertErr;
+    if (insertErr || !token) throw insertErr || new Error('Failed to insert walk-in token');
 
-    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', today).single();
+    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', today).maybeSingle();
     if (!existingQueue) {
       await queryClient.from('queues').insert([{
         clinic_id: clinicId,
@@ -98,7 +98,8 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
 
     res.status(201).json({ success: true, message: `Walk-in Token #${token.token_number} issued successfully!`, data: responsePayload });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message || 'Failed to issue walk-in token' });
+    console.error('Walk-in Token Error:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to issue walk-in token' });
   }
 });
 
@@ -156,9 +157,9 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .select()
       .single();
 
-    if (insertErr || !token) throw insertErr;
+    if (insertErr || !token) throw insertErr || new Error('Failed to insert token');
 
-    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', today).single();
+    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', today).maybeSingle();
     if (!existingQueue) {
       await queryClient.from('queues').insert([{
         clinic_id: clinicId,
@@ -192,7 +193,8 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
 
     res.status(201).json({ success: true, message: `Token #${token.token_number} booked successfully!`, data: responsePayload });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message || 'Failed to book token' });
+    console.error('Token Booking Error:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to book token' });
   }
 });
 
@@ -249,7 +251,8 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
 
     res.json({ success: true, count: formattedTokens.length, data: formattedTokens });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message || 'Failed to retrieve tokens' });
+    console.error('Token GET Error:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to retrieve tokens' });
   }
 });
 
@@ -322,7 +325,8 @@ tokensRouter.get('/:id', requireAuth, async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message || 'Failed to track token' });
+    console.error('Token GET /:id Error:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to track token' });
   }
 });
 
@@ -358,6 +362,7 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
       data: { id: updatedToken.id, tokenNumber: updatedToken.token_number, status: updatedToken.status },
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message || 'Failed to cancel token' });
+    console.error('Token Cancel Error:', err);
+    res.status(500).json({ success: false, error: err?.message || 'Failed to cancel token' });
   }
 });
