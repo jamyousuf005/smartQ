@@ -3,7 +3,7 @@
  * /api/admin/queue/control:
  *   patch:
  *     summary: Live Queue Control Operations (Admin Web Dashboard) [EXPRESS NODE]
- *     description: Receptionist queue management operations (next-patient, skip-patient, pause-queue, resume-queue, start-queue). Automatically advances active patient token, recalculates ETAs, and broadcasts Socket.io events. Make sure to call this on the Express server base URL.
+ *     description: Receptionist queue management operations (next-patient, skip-patient, pause-queue, resume-queue, start-queue). Automatically advances active patient token, recalculates ETAs, and broadcasts Socket.io events (QUEUE_STARTED, QUEUE_PAUSED, QUEUE_RESUMED, TOKEN_SKIPPED, TOKEN_COMPLETED, TOKEN_CALLED, QUEUE_COMPLETED). Make sure to call this on the Express server base URL.
  *     tags:
  *       - Admin / Receptionist APIs
  *     security:
@@ -37,7 +37,7 @@
  * /api/admin/tokens/walk-in:
  *   post:
  *     summary: Issue Manual Walk-In Token (Admin Web Dashboard) [EXPRESS NODE]
- *     description: Receptionist issues a manual walk-in token for a patient visiting the clinic physically without using the mobile app. Make sure to call this on the Express server base URL.
+ *     description: Receptionist issues a manual walk-in token for a patient visiting the clinic physically without using the mobile app. Emits ETA_UPDATED event. Make sure to call this on the Express server base URL.
  *     tags:
  *       - Admin / Receptionist APIs
  *     security:
@@ -72,7 +72,7 @@
  * /api/patient/tokens:
  *   post:
  *     summary: Book Patient Appointment Token (Patient App) [EXPRESS NODE]
- *     description: Patient selects a doctor and books a sequential queue token for today's consultation. Calculates initial ETA and broadcasts real-time WebSocket event.
+ *     description: Patient selects a doctor and books a sequential queue token for today's consultation. Calculates initial ETA and broadcasts ETA_UPDATED WebSocket event.
  *     tags:
  *       - Patient APIs
  *     security:
@@ -148,7 +148,7 @@
  * /api/patient/tokens/{id}/cancel:
  *   patch:
  *     summary: Cancel Active Token (Patient App) [EXPRESS NODE]
- *     description: Patient cancels an active waiting token before consultation. Recalculates ETAs for remaining queue and broadcasts WebSockets.
+ *     description: Patient cancels an active waiting token before consultation. Recalculates ETAs for remaining queue and broadcasts ETA_UPDATED WebSocket event.
  *     tags:
  *       - Patient APIs
  *     security:
@@ -167,7 +167,7 @@
  * /api/admin/doctors/{id}/availability:
  *   patch:
  *     summary: Toggle Doctor Availability Status (Admin Dashboard) [EXPRESS NODE]
- *     description: Receptionist temporarily toggles doctor available / unavailable status during operating hours. Emits real-time Socket.io events.
+ *     description: Receptionist temporarily toggles doctor available / unavailable status during operating hours. Emits real-time Socket.io events (DOCTOR_AVAILABLE, DOCTOR_UNAVAILABLE).
  *     tags:
  *       - Admin / Receptionist APIs
  *     security:
