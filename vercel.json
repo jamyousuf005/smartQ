@@ -2,27 +2,27 @@
   "rewrites": [
     {
       "source": "/socket.io/(.*)",
-      "destination": "/api/express"
+      "destination": "https://smart-q-drqx-seven.vercel.app/socket.io/$1"
     },
     {
       "source": "/api/admin/queue/(.*)",
-      "destination": "/api/express"
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/queue/$1"
     },
     {
       "source": "/api/admin/tokens/(.*)",
-      "destination": "/api/express"
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/tokens/$1"
     },
     {
       "source": "/api/admin/doctors/(.*)",
-      "destination": "/api/express"
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/doctors/$1"
     },
     {
       "source": "/api/patient/tokens/(.*)",
-      "destination": "/api/express"
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/patient/tokens/$1"
     },
     {
       "source": "/api/patient/tokens",
-      "destination": "/api/express"
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/patient/tokens"
     }
   ]
 }
