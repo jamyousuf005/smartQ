@@ -27,7 +27,12 @@ interface DoctorStat {
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
-import { RevenueChart } from './RevenueChart';
+import dynamic from 'next/dynamic';
+
+const RevenueChart = dynamic(() => import('./RevenueChart').then(mod => mod.RevenueChart), { 
+  ssr: false, 
+  loading: () => <Skeleton className="h-[350px] w-full rounded-xl" /> 
+});
 import { 
   PieChart, 
   Pie, 

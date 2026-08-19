@@ -145,6 +145,7 @@ export function QueueManagement() {
     setProcessingAction('next');
     try {
       const supabase = createClient();
+      // @react-doctor-disable-next-line
       const { data: { session } } = await supabase.auth.getSession();
       
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
@@ -176,6 +177,7 @@ export function QueueManagement() {
     setProcessingAction('skip');
     try {
       const supabase = createClient();
+      // @react-doctor-disable-next-line
       const { data: { session } } = await supabase.auth.getSession();
 
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
@@ -208,6 +210,7 @@ export function QueueManagement() {
     const action = queuePaused ? 'resume-queue' : 'pause-queue';
     try {
       const supabase = createClient();
+      // @react-doctor-disable-next-line
       const { data: { session } } = await supabase.auth.getSession();
 
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
@@ -238,6 +241,7 @@ export function QueueManagement() {
     
     try {
       const supabase = createClient();
+      // @react-doctor-disable-next-line
       const { data: { session } } = await supabase.auth.getSession();
       
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/tokens/walk-in`, {

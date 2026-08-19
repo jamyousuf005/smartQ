@@ -581,9 +581,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
           </div>
           <div className="mt-2 h-2 bg-gray-200 rounded-full overflow-hidden">
             <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${(currentStep / steps.length) * 100}%` }}
-              className="h-full bg-gradient-to-r from-teal-500 to-blue-600"
+              initial={{ scaleX: 0 }}
+              animate={{ scaleX: currentStep / steps.length }}
+              className="h-full bg-gradient-to-r from-teal-500 to-blue-600 w-full origin-left"
             />
           </div>
         </div>

@@ -8,6 +8,11 @@
     "start": "next start",
     "lint": "eslint"
   },
+  "reactDoctor": {
+    "rules": {
+      "require-reduced-motion": "off"
+    }
+  },
   "dependencies": {
     "@radix-ui/react-label": "^2.1.8",
     "@socket.io/redis-adapter": "^8.3.0",

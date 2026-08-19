@@ -70,6 +70,11 @@ BEGIN
 END;
 $$ language 'plpgsql';
 
+-- Enable RLS for phase 1 tables
+ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE doctors ENABLE ROW LEVEL SECURITY;
+
 CREATE TRIGGER update_profiles_modtime
     BEFORE UPDATE ON profiles
     FOR EACH ROW

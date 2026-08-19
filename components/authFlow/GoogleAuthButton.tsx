@@ -27,7 +27,7 @@ export default function GoogleAuthButton({ label = "Continue with Google", class
         provider: "google",
         options: {
           // Adjust this URL to wherever you want users to land after auth
-          redirectTo: `${window.location.origin}/auth-callback`,
+          redirectTo: `${window.location.origin}/auth/callback?next=/auth-callback`,
         }
       });
 

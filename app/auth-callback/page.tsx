@@ -14,8 +14,9 @@ export default function AuthCallback() {
       while (attempts < 5) {
         try {
           const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-          const user = session?.user;
-          if (sessionError || !user || !session) {
+          const { data: { user }, error: userError } = await supabase.auth.getUser();
+          
+          if (sessionError || userError || !user || !session) {
             router.push('/');
             return;
           }

@@ -74,7 +74,7 @@ CREATE POLICY "Anyone can view queues" ON queues FOR SELECT USING (true);
 CREATE POLICY "Anyone can view tokens" ON tokens FOR SELECT USING (true);
 CREATE POLICY "Anyone can view ratings" ON ratings FOR SELECT USING (true);
 
-CREATE POLICY "Service role can manage tokens" ON tokens FOR ALL USING (true);
-CREATE POLICY "Service role can manage queues" ON queues FOR ALL USING (true);
-CREATE POLICY "Service role can manage appointments" ON appointments FOR ALL USING (true);
-CREATE POLICY "Service role can manage ratings" ON ratings FOR ALL USING (true);
+CREATE POLICY "Service role can manage tokens" ON tokens FOR ALL USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Service role can manage queues" ON queues FOR ALL USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Service role can manage appointments" ON appointments FOR ALL USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "Service role can manage ratings" ON ratings FOR ALL USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);

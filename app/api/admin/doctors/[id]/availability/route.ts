@@ -1,0 +1,63 @@
+import { NextResponse } from 'next/server';
+import { createAdminClient } from '@/lib/supabase/server';
+import { createClient } from '@/lib/supabase/server';
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    // 1. Verify Authentication
+    const supabaseClient = await createClient();
+    const { data: { user } } = await supabaseClient.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { id } = await params;
+    const { is_available } = await request.json();
+
+    if (typeof is_available !== 'boolean') {
+      return NextResponse.json({ success: false, error: 'Invalid availability status' }, { status: 400 });
+    }
+
+    // Use admin client to perform the updates so we bypass RLS for queues update if needed, 
+    // or just let the receptionist's session handle it. But Admin Client is safer for complex cross-table updates.
+    const adminSupabase = createAdminClient();
+
+    // 2. Update the doctor's availability
+    const { error: doctorError } = await adminSupabase
+      .from('doctors')
+      .update({ is_available })
+      .eq('id', id);
+
+    if (doctorError) {
+      console.error('Error updating doctor availability:', doctorError);
+      return NextResponse.json({ success: false, error: 'Failed to update doctor availability' }, { status: 500 });
+    }
+
+    // 3. Pause or Resume the Queue accordingly
+    // If a doctor is unavailable, the queue is paused (is_paused = true)
+    // If a doctor is available, the queue resumes (is_paused = false)
+    const { error: queueError } = await adminSupabase
+      .from('queues')
+      .update({ is_paused: !is_available })
+      .eq('doctor_id', id)
+      .eq('is_active', true)
+      .eq('date', new Date().toISOString().split('T')[0]); // Current Date
+
+    if (queueError) {
+      console.error('Error updating queue pause state:', queueError);
+      // We don't fail the whole request if queue update fails, but we should log it
+    }
+
+    return NextResponse.json({ success: true, message: 'Availability updated successfully' });
+  } catch (error: any) {
+    console.error('Exception in availability route:', error);
+    return NextResponse.json(
+      { success: false, error: error.message || 'Internal Server Error' },
+      { status: 500 }
+    );
+  }
+}

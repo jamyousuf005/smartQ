@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
+import { setCache } from '@/lib/cache-helper';
 
 /**
  * @swagger
@@ -157,11 +158,7 @@ export async function GET(request: Request) {
     };
 
     if (redis) {
-      try {
-        await redis.set(cacheKey, JSON.stringify(responseData), 'EX', 300); // 5 minutes TTL
-      } catch (err) {
-        console.error('Redis cache write error:', err);
-      }
+      await setCache(cacheKey, responseData, 300); // 5 minutes TTL
     }
 
     return NextResponse.json({

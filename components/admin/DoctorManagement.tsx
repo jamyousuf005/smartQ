@@ -77,6 +77,33 @@ export function DoctorManagement() {
     setEditingDoctor(null);
   };
 
+  const handleAvailabilityToggle = async (doctorId: string, currentStatus: boolean) => {
+    const newStatus = !currentStatus;
+    
+    // Optimistic update
+    setDoctors(doctors.map(d => (d.id || d._id) === doctorId ? { ...d, is_available: newStatus } : d));
+    
+    try {
+      const res = await fetch(`/api/admin/doctors/${doctorId}/availability`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_available: newStatus }),
+      });
+      const response = await res.json();
+      
+      if (response.success) {
+        toast.success(newStatus ? 'Doctor marked as available' : 'Doctor marked as unavailable (Queue Paused)');
+      } else {
+        // Revert on failure
+        toast.error(response.error || 'Failed to update availability');
+        setDoctors(doctors.map(d => (d.id || d._id) === doctorId ? { ...d, is_available: currentStatus } : d));
+      }
+    } catch (error) {
+      toast.error('An error occurred');
+      setDoctors(doctors.map(d => (d.id || d._id) === doctorId ? { ...d, is_available: currentStatus } : d));
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -240,7 +267,17 @@ export function DoctorManagement() {
                 </div>
                 
                 <div className="flex-1 min-w-0">
-                  <h3 className="text-lg text-gray-900 font-bold mb-1">{doctor.name}</h3>
+                  <div className="flex justify-between items-start mb-1">
+                    <h3 className="text-lg text-gray-900 font-bold">{doctor.name}</h3>
+                    <Button
+                      variant={doctor.is_available === false ? "destructive" : "outline"}
+                      size="sm"
+                      className={`h-7 px-3 text-xs rounded-full ${doctor.is_available !== false ? "border-green-500 text-green-600 hover:bg-green-50 hover:text-green-700" : ""}`}
+                      onClick={() => handleAvailabilityToggle(doctor.id || doctor._id, doctor.is_available !== false)}
+                    >
+                      {doctor.is_available === false ? 'Unavailable' : 'Available'}
+                    </Button>
+                  </div>
                   <p className="text-sm text-gray-600 mb-2">{doctor.qualification}</p>
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-1">
