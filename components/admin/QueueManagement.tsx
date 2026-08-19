@@ -11,14 +11,29 @@ import {
   Users,
   AlertCircle,
   Stethoscope,
-  RefreshCw
+  RefreshCw,
+  Loader2,
+  UserPlus
 } from 'lucide-react';
 import { Button } from '../ui/button';
-import { Card } from '../ui/card';
+import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
 import { Badge } from '../ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Skeleton } from '../ui/skeleton';
 import { toast } from 'sonner';
+import { useSocket } from '@/lib/hooks/useSocket';
+import { createClient } from '@/lib/supabase/client';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '../ui/dialog';
 
 interface DoctorItem {
   id: string;
@@ -46,7 +61,40 @@ export function QueueManagement() {
   const [selectedDoctor, setSelectedDoctor] = useState<string>('');
   const [queuePaused, setQueuePaused] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [processingAction, setProcessingAction] = useState<string | null>(null);
   const [tokens, setTokens] = useState<TokenItem[]>([]);
+
+  // Walk-in state
+  const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInAge, setWalkInAge] = useState('');
+  const [isAddingWalkIn, setIsAddingWalkIn] = useState(false);
+
+  // Initialize Socket.io connection and join doctor's room
+  const { socket, isConnected } = useSocket(selectedDoctor, 'doctor');
+
+  // Listen for real-time queue updates
+  useEffect(() => {
+    if (!socket || !selectedDoctor) return;
+
+    const handleQueueUpdate = (data: any) => {
+      // Only refresh if the update belongs to the currently viewed doctor
+      if (data.doctorId === selectedDoctor) {
+        fetchDoctorTokens(selectedDoctor);
+      }
+    };
+
+    socket.on('queue:updated', handleQueueUpdate);
+    socket.on('TOKEN_CALLED', handleQueueUpdate);
+    socket.on('token:created', handleQueueUpdate);
+
+    return () => {
+      socket.off('queue:updated', handleQueueUpdate);
+      socket.off('TOKEN_CALLED', handleQueueUpdate);
+      socket.off('token:created', handleQueueUpdate);
+    };
+  }, [socket, selectedDoctor]);
 
   // Fetch real doctor roster & live tokens
   useEffect(() => {
@@ -92,11 +140,19 @@ export function QueueManagement() {
   const pendingTokens = tokens.filter(t => t.status === 'waiting' || t.status === 'Pending' || t.status === 'Checked-In');
 
   const handleNextPatient = async () => {
-    if (!selectedDoctor) return;
+    if (!selectedDoctor || isProcessing) return;
+    setIsProcessing(true);
+    setProcessingAction('next');
     try {
-      const res = await fetch('/api/admin/queue/control', {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
         body: JSON.stringify({ doctorId: selectedDoctor, action: 'next-patient' }),
       });
       const json = await res.json();
@@ -108,16 +164,27 @@ export function QueueManagement() {
       }
     } catch (err) {
       toast.error('Error advancing queue');
+    } finally {
+      setIsProcessing(false);
+      setProcessingAction(null);
     }
   };
 
-  const handleSkipPatient = async () => {
-    if (!selectedDoctor) return;
+  const handleSkipPatient = async (tokenId?: string) => {
+    if (!selectedDoctor || isProcessing) return;
+    setIsProcessing(true);
+    setProcessingAction('skip');
     try {
-      const res = await fetch('/api/admin/queue/control', {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ doctorId: selectedDoctor, action: 'skip-patient' }),
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ doctorId: selectedDoctor, action: 'skip-patient', tokenId }),
       });
       const json = await res.json();
       if (json.success) {
@@ -128,16 +195,27 @@ export function QueueManagement() {
       }
     } catch (err) {
       toast.error('Error skipping patient');
+    } finally {
+      setIsProcessing(false);
+      setProcessingAction(null);
     }
   };
 
   const handleTogglePause = async () => {
-    if (!selectedDoctor) return;
+    if (!selectedDoctor || isProcessing) return;
+    setIsProcessing(true);
+    setProcessingAction('pause');
     const action = queuePaused ? 'resume-queue' : 'pause-queue';
     try {
-      const res = await fetch('/api/admin/queue/control', {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
         body: JSON.stringify({ doctorId: selectedDoctor, action }),
       });
       const json = await res.json();
@@ -147,6 +225,46 @@ export function QueueManagement() {
       }
     } catch (err) {
       toast.error('Error toggling queue pause state');
+    } finally {
+      setIsProcessing(false);
+      setProcessingAction(null);
+    }
+  };
+
+  const handleAddWalkIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDoctor || !walkInName) return;
+    setIsAddingWalkIn(true);
+    
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/tokens/walk-in`, {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ 
+          doctorId: selectedDoctor, 
+          patientName: walkInName,
+          notes: walkInAge ? `Age: ${walkInAge}` : 'Walk-in Patient'
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        toast.success(json.message || 'Walk-in added successfully!');
+        setIsWalkInModalOpen(false);
+        setWalkInName('');
+        setWalkInAge('');
+      } else {
+        toast.error(json.error || 'Failed to add walk-in patient');
+      }
+    } catch (err) {
+      toast.error('Error adding walk-in patient');
+    } finally {
+      setIsAddingWalkIn(false);
     }
   };
 
@@ -197,15 +315,80 @@ export function QueueManagement() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h2 className="text-2xl text-gray-900 font-bold mb-1">Queue Management</h2>
-        <p className="text-sm text-gray-500">Manage live patient queue operations and status in real-time</p>
+    <div className="max-w-6xl mx-auto py-8">
+      {/* Header and Add Patient Button */}
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <h2 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-teal-600 to-cyan-600">
+            Queue Management
+          </h2>
+          <p className="text-muted-foreground mt-1 text-lg">
+            Monitor and control patient flow in real-time
+          </p>
+        </div>
+        
+        {/* ADD WALK-IN PATIENT MODAL */}
+        <Dialog open={isWalkInModalOpen} onOpenChange={setIsWalkInModalOpen}>
+          <DialogTrigger asChild>
+            <Button 
+              disabled={!selectedDoctor} 
+              className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-md gap-2"
+            >
+              <UserPlus className="w-5 h-5" />
+              Add Walk-in Patient
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-[425px]">
+            <form onSubmit={handleAddWalkIn}>
+              <DialogHeader>
+                <DialogTitle>Add Walk-in Patient</DialogTitle>
+                <DialogDescription>
+                  Enter the patient's details to issue them a token and instantly add them to the queue.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="grid gap-4 py-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="name">Patient Name</Label>
+                  <Input
+                    id="name"
+                    value={walkInName}
+                    onChange={(e) => setWalkInName(e.target.value)}
+                    placeholder="e.g. John Doe"
+                    required
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="age">Age (Optional)</Label>
+                  <Input
+                    id="age"
+                    type="number"
+                    value={walkInAge}
+                    onChange={(e) => setWalkInAge(e.target.value)}
+                    placeholder="e.g. 45"
+                    min="1"
+                    max="150"
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setIsWalkInModalOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={isAddingWalkIn || !walkInName}>
+                  {isAddingWalkIn ? (
+                    <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Adding...</>
+                  ) : (
+                    'Add Patient'
+                  )}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
 
       {/* Doctor Selection */}
-      <Card className="p-6">
+      <Card className="p-6 mb-6">
         <Label className="mb-2 block font-semibold text-gray-900">Select Registered Doctor</Label>
         <Select value={selectedDoctor} onValueChange={setSelectedDoctor}>
           <SelectTrigger className="w-full h-12 text-base">
@@ -222,122 +405,148 @@ export function QueueManagement() {
       </Card>
 
       {/* Queue Stats */}
+      {/* Queue Stats */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="p-4 bg-gradient-to-br from-blue-50 to-blue-100 border-blue-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-blue-700 mb-1 font-medium">Total Today</p>
-              <p className="text-3xl font-bold text-blue-900">{tokens.length}</p>
+        <Card className="bg-gradient-to-br from-blue-50 to-blue-100 border-blue-200 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-semibold text-blue-800">Total Today</CardTitle>
+            <div className="p-2 bg-blue-200/50 rounded-md">
+              <Users className="h-4 w-4 text-blue-700" />
             </div>
-            <Users className="w-10 h-10 text-blue-600" />
-          </div>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-blue-900">{tokens.length}</div>
+          </CardContent>
         </Card>
 
-        <Card className="p-4 bg-gradient-to-br from-yellow-50 to-yellow-100 border-yellow-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-yellow-700 mb-1 font-medium">Pending</p>
-              <p className="text-3xl font-bold text-yellow-900">{pendingTokens.length}</p>
+        <Card className="bg-gradient-to-br from-yellow-50 to-yellow-100 border-yellow-200 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-semibold text-yellow-800">Pending</CardTitle>
+            <div className="p-2 bg-yellow-200/50 rounded-md">
+              <Clock className="h-4 w-4 text-yellow-700" />
             </div>
-            <Clock className="w-10 h-10 text-yellow-600" />
-          </div>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-yellow-900">{pendingTokens.length}</div>
+          </CardContent>
         </Card>
 
-        <Card className="p-4 bg-gradient-to-br from-green-50 to-green-100 border-green-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-green-700 mb-1 font-medium">Completed</p>
-              <p className="text-3xl font-bold text-green-900">
-                {tokens.filter(t => t.status === 'Completed').length}
-              </p>
+        <Card className="bg-gradient-to-br from-green-50 to-green-100 border-green-200 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-semibold text-green-800">Completed</CardTitle>
+            <div className="p-2 bg-green-200/50 rounded-md">
+              <CheckCircle2 className="h-4 w-4 text-green-700" />
             </div>
-            <CheckCircle2 className="w-10 h-10 text-green-600" />
-          </div>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-900">
+              {tokens.filter(t => t.status === 'Completed').length}
+            </div>
+          </CardContent>
         </Card>
 
-        <Card className="p-4 bg-gradient-to-br from-purple-50 to-purple-100 border-purple-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-purple-700 mb-1 font-medium">In Progress</p>
-              <p className="text-3xl font-bold text-purple-900">{activeToken ? 1 : 0}</p>
+        <Card className="bg-gradient-to-br from-purple-50 to-purple-100 border-purple-200 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-semibold text-purple-800">In Progress</CardTitle>
+            <div className="p-2 bg-purple-200/50 rounded-md">
+              <AlertCircle className="h-4 w-4 text-purple-700" />
             </div>
-            <AlertCircle className="w-10 h-10 text-purple-600" />
-          </div>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-purple-900">{activeToken ? 1 : 0}</div>
+          </CardContent>
         </Card>
       </div>
 
       {/* Active Token */}
       {activeToken && (
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-          <Card className="p-6 bg-gradient-to-br from-purple-50 to-blue-50 border-purple-200">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-gray-900">Currently Serving</h3>
-              <Badge className="bg-purple-600 text-white animate-pulse">
-                In Progress
-              </Badge>
-            </div>
+          <Card className="bg-gradient-to-br from-purple-50 to-blue-50 border-purple-200 shadow-md">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-bold text-purple-900">Currently Serving</h3>
+                <Badge className="bg-purple-600 text-white animate-pulse">
+                  In Progress
+                </Badge>
+              </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="text-4xl font-bold text-purple-900 mb-1">
-                  Token #{activeToken.tokenNumber}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="text-4xl font-bold text-purple-950 mb-1">
+                    Token #{activeToken.tokenNumber}
+                  </div>
+                  <p className="text-lg font-semibold text-purple-800">{activeToken.patientName}</p>
+                  <p className="text-sm text-purple-600/80">{activeToken.appointmentTime}</p>
                 </div>
-                <p className="text-lg font-semibold text-gray-900">{activeToken.patientName}</p>
-                <p className="text-sm text-gray-600">{activeToken.appointmentTime}</p>
-              </div>
 
-              <div className="flex gap-2">
-                <Button
-                  onClick={handleSkipPatient}
-                  variant="outline"
-                  className="border-orange-600 text-orange-600 hover:bg-orange-50"
-                >
-                  <SkipForward className="w-5 h-5 mr-2" />
-                  Skip
-                </Button>
-                <Button
-                  onClick={handleNextPatient}
-                  className="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white"
-                >
-                  <CheckCircle2 className="w-5 h-5 mr-2" />
-                  Complete & Next
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    onClick={() => handleSkipPatient(activeToken.id)}
+                    variant="outline"
+                    disabled={isProcessing}
+                    className="border-orange-300 text-orange-600 hover:bg-orange-50 disabled:opacity-50"
+                  >
+                    {processingAction === 'skip' ? (
+                      <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                    ) : (
+                      <SkipForward className="w-5 h-5 mr-2" />
+                    )}
+                    Skip
+                  </Button>
+                  <Button
+                    onClick={handleNextPatient}
+                    disabled={isProcessing}
+                    className="bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50"
+                  >
+                    {processingAction === 'next' ? (
+                      <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-5 h-5 mr-2" />
+                    )}
+                    Complete & Next
+                  </Button>
+                </div>
               </div>
-            </div>
+            </CardContent>
           </Card>
         </motion.div>
       )}
 
       {/* Queue Controls */}
-      <Card className="p-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-gray-900 mb-1">Queue Controls</h3>
-            <p className="text-sm text-gray-600">
-              {queuePaused ? 'Queue is currently paused' : 'Queue is running normally'}
-            </p>
+      <Card>
+        <CardContent className="p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 mb-1">Queue Controls</h3>
+              <p className="text-sm text-muted-foreground">
+                {queuePaused ? 'Queue is currently paused' : 'Queue is running normally'}
+              </p>
+            </div>
+            <Button
+              onClick={handleTogglePause}
+              disabled={isProcessing}
+              variant={queuePaused ? 'default' : 'outline'}
+              className={queuePaused 
+                ? 'bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50'
+                : 'border-orange-200 text-orange-600 hover:bg-orange-50 disabled:opacity-50'
+              }
+            >
+              {processingAction === 'pause' ? (
+                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+              ) : queuePaused ? (
+                <>
+                  <Play className="w-5 h-5 mr-2" />
+                  Resume Queue
+                </>
+              ) : (
+                <>
+                  <Pause className="w-5 h-5 mr-2" />
+                  Pause Queue
+                </>
+              )}
+            </Button>
           </div>
-          <Button
-            onClick={handleTogglePause}
-            variant={queuePaused ? 'default' : 'outline'}
-            className={queuePaused 
-              ? 'bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 text-white'
-              : 'border-orange-600 text-orange-600 hover:bg-orange-50'
-            }
-          >
-            {queuePaused ? (
-              <>
-                <Play className="w-5 h-5 mr-2" />
-                Resume Queue
-              </>
-            ) : (
-              <>
-                <Pause className="w-5 h-5 mr-2" />
-                Pause Queue
-              </>
-            )}
-          </Button>
-        </div>
+        </CardContent>
       </Card>
 
       {/* Pending Queue */}
@@ -412,12 +621,17 @@ export function QueueManagement() {
                     {/* Serve Action Button */}
                     <Button
                       onClick={() => handleMarkCompleted(token.id)}
+                      disabled={isProcessing}
                       size="sm"
                       aria-label={`Serve patient ${token.patientName} (Token ${formattedTokenNum})`}
                       title={`Serve Token ${formattedTokenNum}`}
-                      className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-medium text-xs sm:text-sm px-3.5 py-2 rounded-lg transition-all duration-150 shadow-2xs hover:shadow-xs flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
+                      className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-medium text-xs sm:text-sm px-3.5 py-2 rounded-lg transition-all duration-150 shadow-2xs hover:shadow-xs flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-4 h-4" />
+                      {isProcessing && processingAction === 'next' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" />
+                      )}
                       <span className="hidden sm:inline font-semibold">Serve</span>
                     </Button>
                   </div>
@@ -439,8 +653,4 @@ export function QueueManagement() {
       </Card>
     </div>
   );
-}
-
-function Label({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <label className={`text-sm text-gray-700 ${className || ''}`}>{children}</label>;
 }

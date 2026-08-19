@@ -1,5 +1,7 @@
 import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
+import redisClient from '../redisClient.js';
+import { walkInSchema } from '../schemas.js';
 
 export const tokensRouter = express.Router();
 
@@ -11,20 +13,38 @@ const isValidUUID = (str) => {
 // POST /api/tokens/walk-in
 tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
   try {
-    const { doctorId, patientName, patientPhone, notes } = req.body;
+    const validation = walkInSchema.safeParse(req.body);
+    if (!validation.success) {
+      return res.status(400).json({ 
+        success: false, 
+        error: validation.error.errors.map(e => e.message).join(', ') 
+      });
+    }
+
+    const { doctorId, patientName, patientPhone, notes } = validation.data;
     const io = req.app.get('io');
     const user = req.user;
 
-    if (!doctorId || !patientName) {
-      return res.status(400).json({ success: false, error: 'Missing required fields: doctorId and patientName' });
-    }
-
     const queryClient = createAdminClient();
+
+    // Security Check: Only admins can issue walk-in tokens
+    let clinicId;
+    if (user) {
+      const { data: profile } = await queryClient.from('profiles').select('clinic_id, role').eq('id', user.id).single();
+      if (!profile || profile.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Only clinic administrators can issue walk-in tokens' });
+      }
+      clinicId = profile.clinic_id;
+    }
 
     const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*').eq('id', doctorId).single();
     if (docErr || !doctor) return res.status(404).json({ success: false, error: 'Doctor record not found' });
 
-    const clinicId = doctor.clinic_id;
+    // Validate that the admin's clinic matches the doctor's clinic
+    if (clinicId && doctor.clinic_id !== clinicId) {
+      return res.status(403).json({ success: false, error: 'Unauthorized: Doctor does not belong to your clinic' });
+    }
+
     const today = new Date().toISOString().split('T')[0];
     const startOfDay = `${today}T00:00:00.000Z`;
     const endOfDay = `${today}T23:59:59.999Z`;
@@ -98,6 +118,15 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
     io.to(`clinic:${clinicId}`).emit('ETA_UPDATED', { doctorId, clinicId });
 
+    if (redisClient) {
+      const keysToDelete = [
+        `tokens:doctor:${doctorId}:${today}`,
+        `tokens:clinic:${clinicId}:${today}`,
+        `stats:clinic:${clinicId}:${today}`
+      ];
+      await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
+    }
+
     res.status(201).json({ success: true, message: `Walk-in Token #${token.token_number} issued successfully!`, data: responsePayload });
   } catch (err) {
     console.error('Walk-in Token Error:', err);
@@ -108,10 +137,10 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
 // POST /api/tokens
 tokensRouter.post('/', requireAuth, async (req, res) => {
   try {
-    const { doctorId, clinicId, userId: devUserId, notes } = req.body;
+    const { doctorId, clinicId, notes } = req.body;
     const io = req.app.get('io');
     const user = req.user;
-    const targetUserId = devUserId || user?.id;
+    const targetUserId = user?.id;
 
     if (!doctorId || !clinicId) return res.status(400).json({ success: false, error: 'Missing required fields' });
     if (!targetUserId) return res.status(401).json({ success: false, error: 'Unauthorized: Patient login required' });
@@ -195,6 +224,15 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
     io.to(`clinic:${clinicId}`).emit('ETA_UPDATED', { doctorId, clinicId });
 
+    if (redisClient) {
+      const keysToDelete = [
+        `tokens:doctor:${doctorId}:${today}`,
+        `tokens:clinic:${clinicId}:${today}`,
+        `stats:clinic:${clinicId}:${today}`
+      ];
+      await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
+    }
+
     res.status(201).json({ success: true, message: `Token #${token.token_number} booked successfully!`, data: responsePayload });
   } catch (err) {
     console.error('Token Booking Error:', err);
@@ -218,10 +256,29 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
       .select('*, profiles(name, phone, email), doctors(name, specialization, image, avg_service_duration), clinics(clinic_name, address, city)')
       .order('token_number', { ascending: true });
 
-    if (doctorId) query = query.eq('doctor_id', doctorId);
-    if (clinicId) query = query.eq('clinic_id', clinicId);
-    if (userId) query = query.eq('patient_id', userId);
-    else if (!doctorId && !clinicId && user?.id) query = query.eq('patient_id', user.id);
+    // Security Check: Enforce data isolation
+    let isAdmin = false;
+    let userClinicId = null;
+    if (user) {
+      const { data: profile } = await queryClient.from('profiles').select('clinic_id, role').eq('id', user.id).single();
+      if (profile && profile.role === 'admin') {
+        isAdmin = true;
+        userClinicId = profile.clinic_id;
+      }
+    }
+
+    if (isAdmin) {
+      if (doctorId) query = query.eq('doctor_id', doctorId);
+      if (clinicId) query = query.eq('clinic_id', clinicId);
+      // Fallback for admins: only show their clinic's tokens if no filter is provided
+      if (!doctorId && !clinicId && userClinicId) {
+        query = query.eq('clinic_id', userClinicId);
+      }
+    } else {
+      // Regular patients can ONLY view their own tokens, ignoring any doctorId or clinicId filters they try to pass.
+      if (!user?.id) return res.status(401).json({ success: false, error: 'Unauthorized' });
+      query = query.eq('patient_id', user.id);
+    }
 
     const { data: tokens, error } = await query;
     if (error) throw error;
@@ -344,6 +401,23 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
     const { data: token } = await queryClient.from('tokens').select('*').eq('id', tokenId).single();
     if (!token) return res.status(404).json({ success: false, error: 'Token record not found' });
     if (token.status === 'completed') return res.status(400).json({ success: false, error: 'Cannot cancel completed token' });
+
+    // Security Check: Only the patient who owns the token, or an admin of the clinic, can cancel it.
+    let isAuthorized = false;
+    if (req.user) {
+      if (token.patient_id === req.user.id) {
+        isAuthorized = true; // Patient owns token
+      } else {
+        const { data: profile } = await queryClient.from('profiles').select('clinic_id, role').eq('id', req.user.id).single();
+        if (profile && profile.role === 'admin' && profile.clinic_id === token.clinic_id) {
+          isAuthorized = true; // Admin of the clinic
+        }
+      }
+    }
+
+    if (!isAuthorized) {
+      return res.status(403).json({ success: false, error: 'Unauthorized: You do not have permission to cancel this token' });
+    }
 
     const { data: updatedToken, error: updateErr } = await queryClient
       .from('tokens')

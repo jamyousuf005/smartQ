@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
+import redis from '@/lib/redis';
 
 /**
  * @swagger
@@ -49,15 +50,53 @@ export async function GET(request: Request) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    // Check if receptionist clinic profile exists
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Please log in.' },
+        { status: 401 }
+      );
+    }
+
+    // Security Check: Enforce Role-Based Access Control
     const { data: profile } = await supabase
       .from('profiles')
-      .select('clinic_id')
-      .eq('id', user?.id || '')
+      .select('clinic_id, role')
+      .eq('id', user.id)
       .single();
 
-    // Use admin client if explicit parameter or server side
-    const queryClient = profile?.clinic_id ? supabase : createAdminClient();
+    if (!profile || profile.role !== 'admin') {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Access restricted to clinic administrators.' },
+        { status: 403 }
+      );
+    }
+
+    if (!profile.clinic_id) {
+      return NextResponse.json(
+        { success: false, error: 'Clinic profile not configured.' },
+        { status: 404 }
+      );
+    }
+
+    const cacheKey = doctorId 
+      ? `tokens:doctor:${doctorId}:${dateStr}`
+      : `tokens:clinic:${profile.clinic_id}:${dateStr}`;
+
+    if (redis) {
+      try {
+        const cachedTokens = await redis.get(cacheKey);
+        if (cachedTokens) {
+          return NextResponse.json({
+            success: true,
+            ...JSON.parse(cachedTokens)
+          });
+        }
+      } catch (err) {
+        console.error('Redis cache read error:', err);
+      }
+    }
+
+    const queryClient = createAdminClient();
 
     const startOfDay = `${dateStr}T00:00:00.000Z`;
     const endOfDay = `${dateStr}T23:59:59.999Z`;
@@ -71,7 +110,7 @@ export async function GET(request: Request) {
 
     if (doctorId) {
       query = query.eq('doctor_id', doctorId);
-    } else if (profile?.clinic_id) {
+    } else {
       query = query.eq('clinic_id', profile.clinic_id);
     }
 
@@ -112,10 +151,22 @@ export async function GET(request: Request) {
       };
     });
 
-    return NextResponse.json({
-      success: true,
+    const responseData = {
       count: formattedTokens.length,
       data: formattedTokens,
+    };
+
+    if (redis) {
+      try {
+        await redis.set(cacheKey, JSON.stringify(responseData), 'EX', 300); // 5 minutes TTL
+      } catch (err) {
+        console.error('Redis cache write error:', err);
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      ...responseData,
     });
   } catch (err: any) {
     console.error('Error fetching admin tokens:', err);

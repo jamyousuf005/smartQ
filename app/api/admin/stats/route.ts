@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
+import redis from '@/lib/redis';
 
 /**
  * @swagger
@@ -41,123 +42,73 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
 
 export async function GET(request: Request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const devClinicId = searchParams.get('clinicId');
-    const devUserId = searchParams.get('userId');
-    const viewAll = searchParams.get('all') === 'true';
-
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    const queryClient = (devClinicId || devUserId || viewAll) ? createAdminClient() : supabase;
-
-    // DEV MODE: If all=true, return stats for EVERY registered clinic in parallel
-    if (viewAll) {
-      const { data: allClinics, error: clinicsErr } = await queryClient
-        .from('clinics')
-        .select('*');
-
-      if (clinicsErr) {
-        return NextResponse.json({ success: false, error: clinicsErr.message }, { status: 500 });
-      }
-
-      const allStats = await Promise.all(
-        (allClinics || []).map(async (c) => {
-          const [docsRes, dailyRes, servedRes] = await Promise.allSettled([
-            queryClient.from('doctors').select('*').eq('clinic_id', c.id),
-            queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', c.id).gte('created_at', new Date(new Date().setHours(0,0,0,0)).toISOString()),
-            queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', c.id).eq('status', 'completed').gte('created_at', new Date(new Date().setHours(0,0,0,0)).toISOString()),
-          ]);
-
-          const doctorList = docsRes.status === 'fulfilled' ? docsRes.value.data || [] : [];
-          const totalActiveDoctors = doctorList.length;
-
-          const totalAvgDuration = doctorList.reduce((acc, d) => acc + (Number(d.avg_service_duration) || 0), 0);
-          const avgWaitingTimeMinutes = totalActiveDoctors > 0 ? Math.round(totalAvgDuration / totalActiveDoctors) : 0;
-
-          const dailyTokenCount = dailyRes.status === 'fulfilled' ? dailyRes.value.count || 0 : 0;
-          const patientsServedToday = servedRes.status === 'fulfilled' ? servedRes.value.count || 0 : 0;
-
-          return {
-            clinicId: c.id,
-            clinicName: c.clinic_name,
-            city: c.city,
-            totalActiveDoctors,
-            patientsServedToday,
-            dailyTokenCount,
-            monthlyTokenCount: 0,
-            avgWaitingTimeMinutes,
-            doctorStats: doctorList.map((d) => ({
-              doctorId: d.id,
-              doctorName: d.name,
-              specialization: d.specialization,
-              consultationFee: d.consultation_fee,
-              avgServiceDuration: d.avg_service_duration,
-              maxTokensPerDay: d.max_tokens_per_day,
-            })),
-          };
-        })
-      );
-
+    if (!user?.id) {
       return NextResponse.json(
         {
-          success: true,
-          count: allStats.length,
-          data: allStats,
+          success: false,
+          error: 'Unauthorized: Please log in.',
         },
-        {
-          headers: {
-            'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=30',
-          },
-        }
+        { status: 401 }
       );
     }
 
-    // Specific Clinic or User Session
-    let targetClinicId = devClinicId;
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('clinic_id, role')
+      .eq('id', user.id)
+      .single();
 
-    if (!targetClinicId) {
-      const targetUserId = devUserId || user?.id;
-
-      if (!targetUserId) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: 'Unauthorized: Please log in or pass clinicId/userId/all=true for testing.',
-          },
-          { status: 401 }
-        );
-      }
-
-      const { data: profile } = await queryClient
-        .from('profiles')
-        .select('clinic_id')
-        .eq('id', targetUserId)
-        .single();
-
-      if (!profile || !profile.clinic_id) {
-        return NextResponse.json(
-          { success: false, error: 'Clinic profile not configured for this user' },
-          { status: 404 }
-        );
-      }
-      targetClinicId = profile.clinic_id;
+    if (!profile || profile.role !== 'admin') {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Access restricted to clinic administrators' },
+        { status: 403 }
+      );
     }
 
-    // Parallelize clinic details, doctors, and token stats in a single Promise.all execution!
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    if (!profile.clinic_id) {
+      return NextResponse.json(
+        { success: false, error: 'Clinic profile not configured for this user' },
+        { status: 404 }
+      );
+    }
+    
+    const targetClinicId = profile.clinic_id;
+    const queryClient = createAdminClient();
 
-    const monthStart = new Date();
-    monthStart.setDate(1);
-    monthStart.setHours(0, 0, 0, 0);
+    const today = new Date().toISOString().split('T')[0];
+    const cacheKey = `stats:clinic:${targetClinicId}:${today}`;
 
-    const [clinicRes, doctorsRes, dailyTokenRes, servedRes, monthlyTokenRes] = await Promise.all([
+    if (redis) {
+      try {
+        const cachedData = await redis.get(cacheKey);
+        if (cachedData) {
+          return NextResponse.json({ success: true, ...JSON.parse(cachedData) });
+        }
+      } catch (redisErr) {
+        console.error('Redis cache read error:', redisErr);
+      }
+    }
+
+    const startOfDay = `${today}T00:00:00.000Z`;
+
+    const monthStr = today.substring(0, 7); // YYYY-MM
+    const startOfMonth = `${monthStr}-01T00:00:00.000Z`;
+
+    const ninetyDaysAgo = new Date();
+    ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+    const startOfNinetyDays = ninetyDaysAgo.toISOString().split('T')[0] + 'T00:00:00.000Z';
+
+    const [clinicRes, doctorsRes, dailyTokenRes, servedRes, monthlyTokenRes, revenueTokensRes, waitingRes] = await Promise.all([
       queryClient.from('clinics').select('id, clinic_name').eq('id', targetClinicId).single(),
       queryClient.from('doctors').select('*').eq('clinic_id', targetClinicId),
-      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', todayStart.toISOString()),
-      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'completed').gte('created_at', todayStart.toISOString()),
-      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', monthStart.toISOString()),
+      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfDay),
+      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'completed').gte('created_at', startOfDay),
+      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfMonth),
+      queryClient.from('tokens').select('created_at, doctors(consultation_fee)').eq('clinic_id', targetClinicId).eq('status', 'completed').gte('created_at', startOfNinetyDays),
+      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'waiting').gte('created_at', startOfDay),
     ]);
 
     if (clinicRes.error || !clinicRes.data) {
@@ -177,6 +128,40 @@ export async function GET(request: Request) {
     const dailyTokenCount = dailyTokenRes.count || 0;
     const patientsServedToday = servedRes.count || 0;
     const monthlyTokenCount = monthlyTokenRes.count || 0;
+    const patientsWaitingToday = waitingRes.count || 0;
+    
+    const revenueTokens = revenueTokensRes.data || [];
+    
+    // Calculate monthly served count from the 90 days of tokens
+    const monthlyServedCount = revenueTokens.filter(t => new Date(t.created_at) >= new Date(startOfMonth)).length;
+
+    let totalMonthlyRevenue = 0;
+    const dailyRevenueMap: Record<string, number> = {};
+
+    revenueTokens.forEach((token: any) => {
+      const fee = Number(token.doctors?.consultation_fee) || 0;
+      
+      // Add to monthly revenue only if it's within the current month
+      if (new Date(token.created_at) >= new Date(startOfMonth)) {
+        totalMonthlyRevenue += fee;
+      }
+
+      // Local date parsing to avoid timezone shift on graph
+      const dateObj = new Date(token.created_at);
+      dateObj.setMinutes(dateObj.getMinutes() - dateObj.getTimezoneOffset());
+      const localDateStr = dateObj.toISOString().split('T')[0];
+      
+      dailyRevenueMap[localDateStr] = (dailyRevenueMap[localDateStr] || 0) + fee;
+    });
+
+    const revenueTrend = Object.keys(dailyRevenueMap)
+      .map((date) => {
+        return {
+          date,
+          revenue: dailyRevenueMap[date],
+        };
+      })
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
     const doctorStats = doctorList.map((doc) => ({
       doctorId: doc.id,
@@ -188,19 +173,34 @@ export async function GET(request: Request) {
       rating: doc.rating || 0,
     }));
 
+    const responseData = {
+      clinicId: clinic.id,
+      clinicName: clinic.clinic_name,
+      totalActiveDoctors,
+      patientsServedToday,
+      dailyTokenCount,
+      monthlyTokenCount,
+      monthlyServedCount,
+      patientsWaitingToday,
+      totalMonthlyRevenue,
+      revenueTrend,
+      avgWaitingTimeMinutes,
+      doctorStats,
+    };
+
+    if (redis) {
+      try {
+        // Cache stats for 5 minutes (300 seconds)
+        await redis.set(cacheKey, JSON.stringify({ data: responseData }), 'EX', 300);
+      } catch (redisErr) {
+        console.error('Redis cache write error:', redisErr);
+      }
+    }
+
     return NextResponse.json(
       {
         success: true,
-        data: {
-          clinicId: clinic.id,
-          clinicName: clinic.clinic_name,
-          totalActiveDoctors,
-          patientsServedToday,
-          dailyTokenCount,
-          monthlyTokenCount,
-          avgWaitingTimeMinutes,
-          doctorStats,
-        },
+        data: responseData,
       },
       {
         headers: {

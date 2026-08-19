@@ -95,53 +95,21 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
 
 export async function GET(request: Request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const devUserId = searchParams.get('userId');
-
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    const queryClient = createAdminClient();
-
-    let targetProfile = null;
-
-    if (devUserId) {
-      // 1. Explicit userId parameter provided
-      const { data } = await queryClient
-        .from('profiles')
-        .select('*')
-        .eq('id', devUserId)
-        .single();
-      targetProfile = data;
-    } else if (user?.id) {
-      // 2. Check logged-in user profile
-      const { data: userProf } = await queryClient
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single();
-
-      if (userProf?.role === 'patient') {
-        targetProfile = userProf;
-      } else {
-        // Logged-in session is admin (e.g. testing Swagger in browser while admin dashboard is open)
-        // Fallback to fetch patient profile
-        const { data: patientProf } = await queryClient
-          .from('profiles')
-          .select('*')
-          .eq('role', 'patient')
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .single();
-        targetProfile = patientProf;
-      }
-    } else {
-      // 3. Unauthenticated request: Return 401 instead of fetching a default patient profile
+    if (!user?.id) {
       return NextResponse.json(
-        { success: false, error: 'Unauthorized:  pass a valid Bearer token.' },
+        { success: false, error: 'Unauthorized: pass a valid Bearer token.' },
         { status: 401 }
       );
     }
+
+    const { data: targetProfile } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .single();
 
     if (!targetProfile) {
       return NextResponse.json(
@@ -177,18 +145,16 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const { name, phone, gender, dob, email, userId: devUserId } = body;
+    const { name, phone, gender, dob, email } = body;
 
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    const targetUserId = devUserId || user?.id;
-
-    if (!targetUserId) {
+    if (!user?.id) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Unauthorized: Please log in or provide a valid session / userId for testing.',
+          error: 'Unauthorized: Please log in.',
         },
         { status: 401 }
       );
@@ -208,13 +174,10 @@ export async function PATCH(request: Request) {
       );
     }
 
-    // If explicit devUserId is passed, use admin client to bypass RLS for testing any UID
-    const queryClient = devUserId ? createAdminClient() : supabase;
-
-    const { data: updatedProfile, error } = await queryClient
+    const { data: updatedProfile, error } = await supabase
       .from('profiles')
       .update(updatePayload)
-      .eq('id', targetUserId)
+      .eq('id', user.id)
       .select()
       .single();
 

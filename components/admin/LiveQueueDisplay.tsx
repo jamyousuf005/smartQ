@@ -13,10 +13,11 @@ import {
   Stethoscope,
   RefreshCw
 } from 'lucide-react';
-import { Card } from '../ui/card';
+import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
+import { useSocket } from '@/lib/hooks/useSocket';
 
 interface LiveDoctorQueueCard {
   doctorId: string;
@@ -52,13 +53,17 @@ export function LiveQueueDisplay() {
   // Fetch real doctors and queue stats for this clinic
   const fetchLiveData = async () => {
     try {
-      const [doctorsRes, statsRes] = await Promise.all([
+      const [doctorsRes, statsRes, tokensRes] = await Promise.all([
         fetch('/api/admin/doctors'),
-        fetch('/api/admin/stats')
+        fetch('/api/admin/stats'),
+        fetch('/api/admin/tokens')
       ]);
 
-      const doctorsJson = await doctorsRes.json();
-      const statsJson = await statsRes.json();
+      const [doctorsJson, statsJson, tokensJson] = await Promise.all([
+        doctorsRes.json(),
+        statsRes.json(),
+        tokensRes.json()
+      ]);
 
       if (doctorsJson.success && Array.isArray(doctorsJson.data)) {
         setDoctors(doctorsJson.data);
@@ -68,9 +73,6 @@ export function LiveQueueDisplay() {
         setStats(statsJson.data);
       }
 
-      // Fetch tokens for active clinic
-      const tokensRes = await fetch('/api/admin/tokens');
-      const tokensJson = await tokensRes.json();
       if (tokensJson.success && Array.isArray(tokensJson.data)) {
         setLiveTokens(tokensJson.data);
       }
@@ -83,6 +85,11 @@ export function LiveQueueDisplay() {
 
   const [liveTokens, setLiveTokens] = useState<any[]>([]);
 
+  // Initialize Socket.io connection and join clinic room.
+  // Note: We use the clinicId from stats once it loads, but for now we'll rely on the backend emitting to all users or the component remounting.
+  // Ideally clinicId is fetched from context, but we will pass stats?.clinicId.
+  const { socket, isConnected } = useSocket(stats?.clinicId, 'clinic');
+
   useEffect(() => {
     fetchLiveData();
 
@@ -91,6 +98,23 @@ export function LiveQueueDisplay() {
       return () => clearInterval(interval);
     }
   }, [autoRefresh]);
+
+  // Listen for real-time socket updates for the clinic
+  useEffect(() => {
+    if (!socket || !stats?.clinicId) return;
+
+    const handleUpdate = () => {
+      fetchLiveData();
+    };
+
+    socket.on('queue:updated', handleUpdate);
+    socket.on('TOKEN_CALLED', handleUpdate);
+
+    return () => {
+      socket.off('queue:updated', handleUpdate);
+      socket.off('TOKEN_CALLED', handleUpdate);
+    };
+  }, [socket, stats?.clinicId]);
 
   const formatTime = (date: Date) => {
     return date.toLocaleTimeString('en-US', { 
@@ -111,7 +135,7 @@ export function LiveQueueDisplay() {
       doctorName: doc.name,
       specialization: doc.specialization,
       consultationFee: doc.consultationFee,
-      avgServiceDuration: doc.avgServiceDuration || 15,
+      avgServiceDuration: doc.avgServiceDuration || 0,
       maxTokensPerDay: doc.maxTokensPerDay || 30,
       workingDays: doc.workingDays || [],
       startTime: doc.startTime || '09:00',
@@ -192,92 +216,93 @@ export function LiveQueueDisplay() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
             >
-              <Card className="p-6 relative overflow-hidden ring-2 ring-teal-500/30 shadow-md hover:shadow-lg transition-all">
-                {/* Header info */}
-                <div className="mb-4 pb-4 border-b border-gray-100">
-                  <div className="flex items-start justify-between mb-2">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center text-white font-bold text-lg">
-                        {queue.doctorName.split(' ')[1]?.charAt(0) || queue.doctorName.charAt(0)}
-                      </div>
-                      <div>
-                        <h3 className="text-lg font-bold text-gray-900">{queue.doctorName}</h3>
-                        <p className="text-sm text-teal-600 font-medium">{queue.specialization}</p>
-                      </div>
+              <Card className="ring-2 ring-teal-500/30 shadow-md hover:shadow-lg transition-all border-0">
+                <CardHeader className="flex flex-row items-start justify-between pb-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center text-white font-bold text-lg shadow-sm">
+                      {queue.doctorName.split(' ')[1]?.charAt(0) || queue.doctorName.charAt(0)}
                     </div>
-                    <Badge className="bg-green-100 text-green-700 border-0">
-                      <Play className="w-3 h-3 mr-1" />
-                      Active Queue
-                    </Badge>
+                    <div>
+                      <CardTitle className="text-lg">{queue.doctorName}</CardTitle>
+                      <p className="text-sm text-teal-600 font-medium">{queue.specialization}</p>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-xs text-gray-500 mt-3 bg-gray-50 p-2 rounded-lg">
+                  <Badge className="bg-green-100 text-green-700 border-0 hover:bg-green-200">
+                    <Play className="w-3 h-3 mr-1" />
+                    Active Queue
+                  </Badge>
+                </CardHeader>
+                <CardContent>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground mb-4 bg-slate-50 p-2 rounded-md border">
                     <span>Timings: {queue.startTime} - {queue.endTime}</span>
-                    <span className="font-semibold text-gray-700">Fee: PKR {queue.consultationFee}</span>
+                    <span className="font-semibold text-slate-700">Fee: PKR {queue.consultationFee}</span>
                   </div>
-                </div>
 
-                {/* Current Token Display */}
-                <AnimatePresence mode="wait">
-                  {queue.currentToken ? (
-                    <motion.div
-                      key={`current-${queue.currentToken}`}
-                      initial={{ scale: 0.8, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      exit={{ scale: 0.8, opacity: 0 }}
-                      className="bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl p-6 mb-4 text-center text-white"
-                    >
-                      <div className="text-sm mb-1 text-white/80">Now Serving Token</div>
-                      <div className="text-6xl font-bold mb-2">{queue.currentToken}</div>
-                      <div className="text-base font-medium">{queue.currentPatient}</div>
-                    </motion.div>
-                  ) : (
-                    <div className="bg-gradient-to-br from-slate-50 to-teal-50/50 rounded-2xl p-6 mb-4 text-center border border-teal-100">
-                      <AlertCircle className="w-10 h-10 text-teal-600/70 mx-auto mb-2" />
-                      <div className="text-gray-900 font-semibold">Queue Initialized</div>
-                      <div className="text-xs text-gray-500 mt-1">
-                        Ready to process tokens • Max {queue.maxTokensPerDay} tokens/day
+                  {/* Current Token Display */}
+                  <AnimatePresence mode="wait">
+                    {queue.currentToken ? (
+                      <motion.div
+                        key={`current-${queue.currentToken}`}
+                        initial={{ scale: 0.95, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.95, opacity: 0 }}
+                        className="bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl p-6 mb-4 text-center text-white shadow-md"
+                      >
+                        <div className="text-sm mb-1 text-white/80 font-medium tracking-wide uppercase">Now Serving</div>
+                        <div className="text-6xl font-bold mb-2 text-white">{queue.currentToken}</div>
+                        <div className="text-base font-medium text-white/90">{queue.currentPatient}</div>
+                      </motion.div>
+                    ) : (
+                      <div className="bg-gradient-to-br from-slate-50 to-teal-50/50 border border-teal-100 rounded-2xl p-6 mb-4 text-center">
+                        <AlertCircle className="w-10 h-10 text-teal-600/70 mx-auto mb-2" />
+                        <div className="text-slate-900 font-medium">Queue Initialized</div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                          Ready to process tokens • Max {queue.maxTokensPerDay} tokens/day
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </AnimatePresence>
+                    )}
+                  </AnimatePresence>
 
                 {/* Footer Stats */}
-                <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-muted-foreground">
                   <div className="flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-teal-600" />
-                    <span>Avg: {queue.avgServiceDuration} mins / patient</span>
+                    <span>Avg: {String(queue.avgServiceDuration).padStart(2, '0')} mins / patient</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5 text-blue-600" />
                     <span>Capacity: {queue.maxTokensPerDay}</span>
                   </div>
                 </div>
-              </Card>
+              </CardContent>
+            </Card>
             </motion.div>
           ))}
         </div>
       )}
 
       {/* Summary Footer */}
-      <Card className="p-6 bg-gradient-to-br from-gray-50 to-gray-100 border border-gray-200">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 text-center">
-          <div>
-            <div className="text-xs text-gray-500 uppercase tracking-wider mb-1 font-semibold">Active Doctors</div>
-            <div className="text-3xl font-bold text-gray-900">{doctorQueues.length}</div>
+      <Card className="bg-slate-50/50 border shadow-sm">
+        <CardContent className="p-6">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 text-center">
+            <div>
+              <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1 font-semibold">Active Doctors</div>
+              <div className="text-3xl font-bold text-slate-900">{doctorQueues.length}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1 font-semibold">Clinic Roster</div>
+              <div className="text-3xl font-bold text-teal-600">{doctorQueues.length} Active</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1 font-semibold">Served Today</div>
+              <div className="text-3xl font-bold text-blue-600">{totalServedToday}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1 font-semibold">Avg Waiting Time</div>
+              <div className="text-3xl font-bold text-orange-600">{avgWait > 0 ? `${avgWait} mins` : '00 mins'}</div>
+            </div>
           </div>
-          <div>
-            <div className="text-xs text-gray-500 uppercase tracking-wider mb-1 font-semibold">Clinic Roster</div>
-            <div className="text-3xl font-bold text-teal-600">{doctorQueues.length} Active</div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500 uppercase tracking-wider mb-1 font-semibold">Served Today</div>
-            <div className="text-3xl font-bold text-blue-600">{totalServedToday}</div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500 uppercase tracking-wider mb-1 font-semibold">Avg Waiting Time</div>
-            <div className="text-3xl font-bold text-orange-600">{avgWait > 0 ? `${avgWait} mins` : '15 mins'}</div>
-          </div>
-        </div>
+        </CardContent>
       </Card>
     </div>
   );

@@ -13,16 +13,32 @@ import {
   UserCheck, 
   Stethoscope 
 } from 'lucide-react';
-import { Card } from '../ui/card';
+import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../ui/card';
+
+interface DoctorStat {
+  doctorId: string;
+  doctorName: string;
+  specialization: string;
+  consultationFee: number;
+  avgServiceDuration: number;
+  maxTokensPerDay: number;
+  rating: number;
+}
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
+import { RevenueChart } from './RevenueChart';
 import { 
   PieChart, 
   Pie, 
   Cell, 
   Tooltip, 
-  ResponsiveContainer 
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid
 } from 'recharts';
 import { toast } from 'sonner';
 
@@ -55,37 +71,40 @@ export function DashboardOverview() {
   const servedToday = stats?.patientsServedToday ?? 0;
   const dailyTokens = stats?.dailyTokenCount ?? 0;
   const monthlyTokens = stats?.monthlyTokenCount ?? 0;
+  const monthlyServed = stats?.monthlyServedCount ?? 0;
   const avgWait = stats?.avgWaitingTimeMinutes ?? 0;
   const clinicName = stats?.clinicName || 'Your Registered Clinic';
   const doctorStats = stats?.doctorStats || [];
 
+  const waitingToday = stats?.patientsWaitingToday ?? 0;
+
   const statCards = [
     {
-      title: 'Total Tokens Today',
+      title: "Today's Total Tokens",
       value: dailyTokens.toString(),
-      statusText: `${dailyTokens} Issued Today`,
+      statusText: `Total Issued Today`,
       icon: Calendar,
       color: 'from-blue-500 to-blue-600'
     },
     {
-      title: 'Patients Completed',
+      title: 'Completed Today',
       value: servedToday.toString(),
-      statusText: `${servedToday} Completed Today`,
+      statusText: `${servedToday} Successfully Served`,
       icon: Users,
       color: 'from-green-500 to-green-600'
     },
     {
-      title: 'Active Doctor Roster',
-      value: `${activeDoctorsCount} Doctors`,
-      statusText: `${activeDoctorsCount} On Roster`,
-      icon: UserCheck,
-      color: 'from-purple-500 to-purple-600'
+      title: 'Currently Waiting',
+      value: waitingToday.toString(),
+      statusText: `${waitingToday} In Queue`,
+      icon: Clock,
+      color: 'from-yellow-500 to-yellow-600'
     },
     {
-      title: 'Avg Wait Duration',
+      title: 'Avg Est. Wait',
       value: avgWait > 0 ? `${avgWait} mins` : '0 mins',
-      statusText: avgWait > 0 ? 'Calculated Avg' : 'No Doctors Set',
-      icon: Clock,
+      statusText: 'Per Patient',
+      icon: Activity,
       color: 'from-orange-500 to-amber-600'
     }
   ];
@@ -127,93 +146,90 @@ export function DashboardOverview() {
       {/* Top 4 Real Overview Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-          <Card className="p-6 bg-gradient-to-br from-teal-500 to-teal-600 text-white hover:shadow-xl transition-shadow">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center">
-                <UserCheck className="w-6 h-6 text-white" />
+          <Card className="bg-gradient-to-br from-teal-500 to-teal-600 text-white hover:shadow-xl transition-shadow border-0">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium text-white/80">Active Doctors</CardTitle>
+              <div className="p-2 bg-white/20 backdrop-blur-sm rounded-md">
+                <UserCheck className="h-4 w-4 text-white" />
               </div>
-              <Badge className="bg-white/20 text-white border-0">
-                <Activity className="w-3 h-3 mr-1" />
-                Live Database
-              </Badge>
-            </div>
-            <div>
-              <p className="text-sm text-white/80 mb-1">Active Doctors</p>
+            </CardHeader>
+            <CardContent>
               {loading ? (
-                <Skeleton className="h-9 w-20 bg-white/30 my-1" />
+                <Skeleton className="h-8 w-20 bg-white/30 my-1" />
               ) : (
-                <p className="text-3xl font-bold">{activeDoctorsCount}</p>
+                <div className="text-2xl font-bold text-white">{activeDoctorsCount}</div>
               )}
-              <p className="text-xs text-white/70 mt-2">Registered doctors in database</p>
-            </div>
+              <p className="text-xs text-white/70 mt-1 flex items-center">
+                <Activity className="h-3 w-3 mr-1" />
+                Live Database
+              </p>
+            </CardContent>
           </Card>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <Card className="p-6 bg-gradient-to-br from-blue-500 to-blue-600 text-white hover:shadow-xl transition-shadow">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center">
-                <Users className="w-6 h-6 text-white" />
+          <Card className="bg-gradient-to-br from-blue-500 to-blue-600 text-white hover:shadow-xl transition-shadow border-0">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium text-white/80">Monthly Tokens</CardTitle>
+              <div className="p-2 bg-white/20 backdrop-blur-sm rounded-md">
+                <Calendar className="h-4 w-4 text-white" />
               </div>
-              <Badge className="bg-white/20 text-white border-0">
-                Today
-              </Badge>
-            </div>
-            <div>
-              <p className="text-sm text-white/80 mb-1">Served Today</p>
+            </CardHeader>
+            <CardContent>
               {loading ? (
-                <Skeleton className="h-9 w-20 bg-white/30 my-1" />
+                <Skeleton className="h-8 w-20 bg-white/30 my-1" />
               ) : (
-                <p className="text-3xl font-bold">{servedToday}</p>
+                <div className="text-2xl font-bold text-white">{monthlyTokens}</div>
               )}
-              <p className="text-xs text-white/70 mt-2">Patients completed today</p>
-            </div>
+              <p className="text-xs text-white/70 mt-1 flex items-center">
+                <Target className="h-3 w-3 mr-1" />
+                This Month
+              </p>
+            </CardContent>
           </Card>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
-          <Card className="p-6 bg-gradient-to-br from-purple-500 to-purple-600 text-white hover:shadow-xl transition-shadow">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center">
-                <Calendar className="w-6 h-6 text-white" />
+          <Card className="bg-gradient-to-br from-green-500 to-green-600 text-white hover:shadow-xl transition-shadow border-0">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium text-white/80">Monthly Served</CardTitle>
+              <div className="p-2 bg-white/20 backdrop-blur-sm rounded-md">
+                <Users className="h-4 w-4 text-white" />
               </div>
-              <Badge className="bg-white/20 text-white border-0">
-                <Target className="w-3 h-3 mr-1" />
-                This Month
-              </Badge>
-            </div>
-            <div>
-              <p className="text-sm text-white/80 mb-1">Monthly Tokens</p>
+            </CardHeader>
+            <CardContent>
               {loading ? (
-                <Skeleton className="h-9 w-20 bg-white/30 my-1" />
+                <Skeleton className="h-8 w-20 bg-white/30 my-1" />
               ) : (
-                <p className="text-3xl font-bold">{monthlyTokens}</p>
+                <div className="text-2xl font-bold text-white">{monthlyServed}</div>
               )}
-              <p className="text-xs text-white/70 mt-2">Total tokens recorded</p>
-            </div>
+              <p className="text-xs text-white/70 mt-1 flex items-center">
+                <Target className="h-3 w-3 mr-1" />
+                This Month
+              </p>
+            </CardContent>
           </Card>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
-          <Card className="p-6 bg-gradient-to-br from-orange-500 to-amber-600 text-white hover:shadow-xl transition-shadow">
-            <div className="flex items-start justify-between mb-4">
-              <div className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center">
-                <Clock className="w-6 h-6 text-white" />
+          <Card className="bg-gradient-to-br from-purple-500 to-purple-600 text-white hover:shadow-xl transition-shadow border-0">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium text-white/80">Completion Rate</CardTitle>
+              <div className="p-2 bg-white/20 backdrop-blur-sm rounded-md">
+                <Award className="h-4 w-4 text-white" />
               </div>
-              <Badge className="bg-white/20 text-white border-0">
-                <Award className="w-3 h-3 mr-1" />
-                Average
-              </Badge>
-            </div>
-            <div>
-              <p className="text-sm text-white/80 mb-1">Avg Wait Duration</p>
+            </CardHeader>
+            <CardContent>
               {loading ? (
-                <Skeleton className="h-9 w-24 bg-white/30 my-1" />
+                <Skeleton className="h-8 w-24 bg-white/30 my-1" />
               ) : (
-                <p className="text-3xl font-bold">{`${avgWait} mins`}</p>
+                <div className="text-2xl font-bold text-white">{monthlyTokens > 0 ? Math.round((monthlyServed / monthlyTokens) * 100) : 0}%</div>
               )}
-              <p className="text-xs text-white/70 mt-2">Doctor consultation average</p>
-            </div>
+              <p className="text-xs text-white/70 mt-1 flex items-center">
+                <Target className="h-3 w-3 mr-1" />
+                All Time
+              </p>
+            </CardContent>
           </Card>
         </motion.div>
       </div>
@@ -232,27 +248,21 @@ export function DashboardOverview() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.4 + index * 0.1 }}
               >
-                <Card className="p-6 hover:shadow-lg transition-shadow">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className={`w-12 h-12 bg-gradient-to-br ${stat.color} rounded-2xl flex items-center justify-center`}>
-                      <Icon className="w-6 h-6 text-white" />
-                    </div>
-                    {loading ? (
-                      <Skeleton className="h-6 w-24 rounded-full" />
-                    ) : (
-                      <Badge className="bg-teal-50 text-teal-700 border-teal-200">
-                        {stat.statusText}
-                      </Badge>
-                    )}
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600 mb-1">{stat.title}</p>
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium">{stat.title}</CardTitle>
+                    <Icon className="h-4 w-4 text-muted-foreground" />
+                  </CardHeader>
+                  <CardContent>
                     {loading ? (
                       <Skeleton className="h-8 w-16 my-1" />
                     ) : (
-                      <p className="text-2xl text-gray-900 font-bold">{stat.value}</p>
+                      <div className="text-2xl font-bold">{stat.value}</div>
                     )}
-                  </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {stat.statusText}
+                    </p>
+                  </CardContent>
                 </Card>
               </motion.div>
             );
@@ -262,13 +272,17 @@ export function DashboardOverview() {
 
       {/* Token Distribution & Active Roster Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="p-6 lg:col-span-1">
-          <h3 className="text-lg text-gray-900 font-semibold mb-4">Token Distribution</h3>
-          {loading ? (
-            <div className="flex flex-col items-center justify-center h-[220px]">
-              <Skeleton className="w-36 h-36 rounded-full" />
-            </div>
-          ) : (
+        <Card className="lg:col-span-1">
+          <CardHeader>
+            <CardTitle className="text-lg font-semibold">Token Distribution</CardTitle>
+            <CardDescription>Daily breakdown</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <div className="flex flex-col items-center justify-center h-[220px]">
+                <Skeleton className="w-36 h-36 rounded-full" />
+              </div>
+            ) : (
             <ResponsiveContainer width="100%" height={220}>
               <PieChart>
                 <Pie
@@ -288,29 +302,30 @@ export function DashboardOverview() {
               </PieChart>
             </ResponsiveContainer>
           )}
-          <div className="space-y-2 mt-4">
-            {tokenDistribution.map((item) => (
-              <div key={item.status} className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />
-                  <span className="text-gray-600">{item.status}</span>
+            <div className="space-y-2 mt-4">
+              {tokenDistribution.map((item) => (
+                <div key={item.status} className="flex items-center justify-between text-sm">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />
+                    <span className="text-gray-600">{item.status}</span>
+                  </div>
+                  {loading ? (
+                    <Skeleton className="h-4 w-8" />
+                  ) : (
+                    <span className="text-gray-900 font-medium">{item.count}</span>
+                  )}
                 </div>
-                {loading ? (
-                  <Skeleton className="h-4 w-8" />
-                ) : (
-                  <span className="text-gray-900 font-medium">{item.count}</span>
-                )}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </CardContent>
         </Card>
 
         {/* Registered Doctor Roster Overview */}
-        <Card className="p-6 lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
+        <Card className="lg:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <div>
-              <h3 className="text-lg text-gray-900 font-semibold">Registered Doctor Roster</h3>
-              <p className="text-sm text-gray-500">Live database doctor list for {clinicName}</p>
+              <CardTitle className="text-lg font-semibold">Registered Doctor Roster</CardTitle>
+              <CardDescription>Live database doctor list for {clinicName}</CardDescription>
             </div>
             {loading ? (
               <Skeleton className="h-6 w-28 rounded-full" />
@@ -319,9 +334,9 @@ export function DashboardOverview() {
                 {doctorStats.length} Total Doctors
               </Badge>
             )}
-          </div>
-
-          {loading ? (
+          </CardHeader>
+          <CardContent>
+            {loading ? (
             <div className="space-y-3">
               <Skeleton className="h-16 w-full rounded-xl" />
               <Skeleton className="h-16 w-full rounded-xl" />
@@ -334,28 +349,36 @@ export function DashboardOverview() {
               <p className="text-xs text-gray-500 mt-1">Add doctors in Doctor Management to start issuing queue tokens.</p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {doctorStats.map((doc: any) => (
-                <div key={doc.doctorId} className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-gradient-to-br from-teal-500 to-blue-600 rounded-full flex items-center justify-center text-white text-sm font-semibold">
-                      {doc.doctorName.split(' ')[1]?.charAt(0) || doc.doctorName.charAt(0)}
+              <div className="space-y-3">
+                {doctorStats.map((doc: DoctorStat) => (
+                  <div key={doc.doctorId} className="flex items-center justify-between p-3.5 border rounded-xl hover:bg-gray-50/50 transition-colors">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 bg-teal-50 rounded-full flex items-center justify-center text-teal-700 text-sm font-semibold">
+                        {doc.doctorName.split(' ')[1]?.charAt(0) || doc.doctorName.charAt(0)}
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900">{doc.doctorName}</p>
+                        <p className="text-xs text-muted-foreground">{doc.specialization} • PKR {doc.consultationFee}</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold text-gray-900">{doc.doctorName}</p>
-                      <p className="text-xs text-gray-500">{doc.specialization} • PKR {doc.consultationFee}</p>
+                    <div className="text-right">
+                      <p className="text-xs font-semibold text-teal-700">Max {doc.maxTokensPerDay} Tokens/Day</p>
+                      <p className="text-xs text-muted-foreground">{doc.avgServiceDuration} mins / patient</p>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <p className="text-xs font-semibold text-teal-700">Max {doc.maxTokensPerDay} Tokens/Day</p>
-                    <p className="text-xs text-gray-500">{doc.avgServiceDuration} mins / patient</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </CardContent>
         </Card>
       </div>
+
+      {/* Revenue Trend Graph */}
+      <RevenueChart 
+        data={stats?.revenueTrend || []} 
+        loading={loading} 
+        totalMonthlyRevenue={stats?.totalMonthlyRevenue || 0} 
+      />
     </div>
   );
 }

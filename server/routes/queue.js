@@ -1,34 +1,39 @@
 import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
+import redisClient from '../redisClient.js';
+import { queueControlSchema } from '../schemas.js';
 
 export const queueRouter = express.Router();
 
 queueRouter.patch('/control', requireAuth, async (req, res) => {
   try {
-    const { doctorId, action, tokenId } = req.body;
+    const validation = queueControlSchema.safeParse(req.body);
+    if (!validation.success) {
+      return res.status(400).json({ 
+        success: false, 
+        error: validation.error.errors.map(e => e.message).join(', ') 
+      });
+    }
+
+    const { doctorId, action, tokenId } = validation.data;
     const io = req.app.get('io');
-
-    if (!doctorId || !action) {
-      return res.status(400).json({ success: false, error: 'Missing required parameters: doctorId and action' });
-    }
-
-    const validActions = ['next-patient', 'skip-patient', 'pause-queue', 'resume-queue', 'start-queue'];
-    if (!validActions.includes(action)) {
-      return res.status(400).json({ success: false, error: `Invalid action '${action}'. Must be one of: ${validActions.join(', ')}` });
-    }
 
     const user = req.user;
     const queryClient = createAdminClient();
 
-    // Check receptionist profile to get clinicId
+    // Security Check: Only admins (receptionists/clinic managers) can manipulate the queue
     let clinicId;
     if (user) {
       const { data: profile } = await queryClient
         .from('profiles')
-        .select('clinic_id')
+        .select('clinic_id, role')
         .eq('id', user.id)
         .single();
-      clinicId = profile?.clinic_id;
+      
+      if (!profile || profile.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Only clinic administrators can control the queue' });
+      }
+      clinicId = profile.clinic_id;
     }
 
     const today = new Date().toISOString().split('T')[0];
@@ -233,6 +238,15 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
       io.to(`doctor:${doctorId}`).emit(srsEvent, queueState);
       io.to(`clinic:${clinicId}`).emit(srsEvent, queueState);
       console.log(`📢 Emitted SRS Event '${srsEvent}' to rooms doctor:${doctorId} and clinic:${clinicId}`);
+    }
+
+    if (redisClient) {
+      const keysToDelete = [
+        `tokens:doctor:${doctorId}:${today}`,
+        `tokens:clinic:${clinicId}:${today}`,
+        `stats:clinic:${clinicId}:${today}`
+      ];
+      await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
     }
 
     return res.json({ success: true, data: queueState });

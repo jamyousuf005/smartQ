@@ -54,7 +54,7 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { doctorId, clinicId, stars, review, userId: devUserId } = body;
+    const { doctorId, clinicId, stars, review } = body;
 
     if (!doctorId || !clinicId || !stars) {
       return NextResponse.json(
@@ -74,16 +74,14 @@ export async function POST(request: Request) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    const targetUserId = devUserId || user?.id;
-
-    if (!targetUserId) {
+    if (!user?.id) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: Patient authentication required to submit review' },
         { status: 401 }
       );
     }
 
-    const queryClient = devUserId ? createAdminClient() : supabase;
+    const queryClient = createAdminClient();
 
     // 1. Insert Rating Record
     const { data: rating, error: insertErr } = await queryClient
@@ -92,7 +90,7 @@ export async function POST(request: Request) {
         {
           clinic_id: clinicId,
           doctor_id: doctorId,
-          patient_id: targetUserId,
+          patient_id: user.id,
           stars: starRating,
           review: review || null,
         },

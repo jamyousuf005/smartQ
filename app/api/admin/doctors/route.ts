@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { z } from 'zod';
 import { doctorSchema } from '@/lib/schemas/doctor';
+import redis from '@/lib/redis';
 
 /**
  * @swagger
@@ -51,11 +52,18 @@ export async function GET() {
     // Step 2: Fetch receptionist's clinic_id from profile
     const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('clinic_id')
+      .select('clinic_id, role')
       .eq('id', user.id)
       .single();
 
-    if (profileError || !profile || !profile.clinic_id) {
+    if (profileError || !profile || profile.role !== 'admin') {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Access restricted to clinic administrators' },
+        { status: 403 }
+      );
+    }
+
+    if (!profile.clinic_id) {
       return NextResponse.json({
         success: true,
         count: 0,
@@ -64,6 +72,18 @@ export async function GET() {
     }
 
     // Step 3: Fetch doctors belonging to this clinic
+    const cacheKey = `doctors:clinic:${profile.clinic_id}`;
+    if (redis) {
+      try {
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+          return NextResponse.json(JSON.parse(cached));
+        }
+      } catch (err) {
+        console.error('Redis cache error:', err);
+      }
+    }
+
     const { data: doctors, error: doctorsError } = await supabase
       .from('doctors')
       .select('*')
@@ -99,18 +119,21 @@ export async function GET() {
       updatedAt: doc.updated_at,
     }));
 
-    return NextResponse.json(
-      {
-        success: true,
-        count: formattedDoctors.length,
-        data: formattedDoctors,
-      },
-      {
-        headers: {
-          'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=30',
-        },
+    const responseData = {
+      success: true,
+      count: formattedDoctors.length,
+      data: formattedDoctors,
+    };
+
+    if (redis) {
+      try {
+        await redis.setex(cacheKey, 300, JSON.stringify(responseData)); // Cache for 5 mins
+      } catch (err) {
+        console.error('Redis set error:', err);
       }
-    );
+    }
+
+    return NextResponse.json(responseData);
   } catch (err: any) {
     console.error('Error fetching doctors:', err);
     return NextResponse.json(
@@ -137,11 +160,18 @@ export async function POST(request: Request) {
 
     const { data: profile } = await supabase
       .from('profiles')
-      .select('clinic_id')
+      .select('clinic_id, role')
       .eq('id', user.id)
       .single();
 
-    if (!profile || !profile.clinic_id) {
+    if (!profile || profile.role !== 'admin') {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Access restricted to clinic administrators' },
+        { status: 403 }
+      );
+    }
+
+    if (!profile.clinic_id) {
       return NextResponse.json(
         { success: false, error: 'Clinic profile not configured for user' },
         { status: 404 }

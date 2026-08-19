@@ -29,7 +29,26 @@ const io = new Server(server, {
 });
 
 if (process.env.REDIS_URL) {
-  const pubClient = new Redis(process.env.REDIS_URL);
+  const redisOptions = {
+    family: 4, // Force IPv4 to prevent Node.js DNS resolution errors
+    tls: { rejectUnauthorized: false }, // Required for some Upstash instances
+    connectTimeout: 15000, // 15 seconds timeout
+    keepAlive: 10000,
+    retryStrategy(times) {
+      // Exponential backoff for reconnects (max 3 seconds) to prevent DNS spam
+      const delay = Math.min(times * 100, 3000);
+      return delay;
+    },
+    reconnectOnError(err) {
+      const targetError = "READONLY";
+      if (err.message.includes(targetError)) {
+        return true;
+      }
+      return false; // Only reconnect for specific errors, rely on retryStrategy for drops
+    }
+  };
+  
+  const pubClient = new Redis(process.env.REDIS_URL, redisOptions);
   const subClient = pubClient.duplicate();
   
   pubClient.on('error', (err) => console.error('Redis Pub Client Error', err));

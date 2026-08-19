@@ -32,11 +32,10 @@ export async function GET(
 ) {
   try {
     const { id: doctorId } = await params;
-    const { searchParams } = new URL(request.url);
-    const devUserId = searchParams.get('userId');
-
     const supabase = await createClient();
-    const queryClient = devUserId ? createAdminClient() : supabase;
+    const { data: { user } } = await supabase.auth.getUser();
+
+    const queryClient = createAdminClient();
 
     // 1. Fetch Doctor details
     const { data: doctor, error: docErr } = await queryClient
