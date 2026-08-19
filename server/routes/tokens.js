@@ -28,13 +28,18 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     const queryClient = createAdminClient();
 
     // Security Check: Only admins can issue walk-in tokens
-    let clinicId;
-    if (user) {
-      const { data: profile } = await queryClient.from('profiles').select('clinic_id, role').eq('id', user.id).single();
-      if (!profile || profile.role !== 'admin') {
-        return res.status(403).json({ success: false, error: 'Unauthorized: Only clinic administrators can issue walk-in tokens' });
-      }
-      clinicId = profile.clinic_id;
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Admin login required' });
+    }
+
+    const { data: profile } = await queryClient.from('profiles').select('clinic_id, role').eq('id', user.id).single();
+    if (!profile || profile.role !== 'admin') {
+      return res.status(403).json({ success: false, error: 'Unauthorized: Only clinic administrators can issue walk-in tokens' });
+    }
+    
+    const clinicId = profile.clinic_id;
+    if (!clinicId) {
+      return res.status(400).json({ success: false, error: 'Unauthorized: Your profile is not associated with any clinic.' });
     }
 
     const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*').eq('id', doctorId).single();
