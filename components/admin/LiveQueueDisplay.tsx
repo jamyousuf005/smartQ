@@ -3,21 +3,22 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  User, 
-  Clock, 
-  Users, 
-  Pause, 
-  Play,
-  CheckCircle2,
-  AlertCircle,
-  Stethoscope,
-  RefreshCw
+  User, Clock, Users, Pause, Play, CheckCircle2, 
+  AlertCircle, Stethoscope, RefreshCw, SkipForward, Loader2, UserPlus, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
 import { useSocket } from '@/lib/hooks/useSocket';
+import { createClient } from '@/lib/supabase/client';
+import { toast } from 'sonner';
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from '../ui/dialog';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 
 interface LiveDoctorQueueCard {
   doctorId: string;
@@ -31,8 +32,11 @@ interface LiveDoctorQueueCard {
   endTime: string;
   currentToken: number | null;
   currentPatient: string | null;
+  activeTokenId: string | null;
   totalWaiting: number;
   status: 'active' | 'paused' | 'completed';
+  waitingTokens: any[];
+  image: string;
 }
 
 export function LiveQueueDisplay() {
@@ -41,6 +45,20 @@ export function LiveQueueDisplay() {
   const [doctors, setDoctors] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [liveTokens, setLiveTokens] = useState<any[]>([]);
+
+  // Queue Management States
+  const [expandedDoctorId, setExpandedDoctorId] = useState<string | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [processingAction, setProcessingAction] = useState<string | null>(null);
+  const [pausedDoctors, setPausedDoctors] = useState<Set<string>>(new Set());
+
+  // Walk-in States
+  const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInAge, setWalkInAge] = useState('');
+  const [isAddingWalkIn, setIsAddingWalkIn] = useState(false);
+  const [walkInDoctor, setWalkInDoctor] = useState<string>('');
 
   // Update clock every second
   useEffect(() => {
@@ -83,38 +101,171 @@ export function LiveQueueDisplay() {
     }
   };
 
-  const [liveTokens, setLiveTokens] = useState<any[]>([]);
-
-  // Initialize Socket.io connection and join clinic room.
-  // Note: We use the clinicId from stats once it loads, but for now we'll rely on the backend emitting to all users or the component remounting.
-  // Ideally clinicId is fetched from context, but we will pass stats?.clinicId.
   const { socket, isConnected } = useSocket(stats?.clinicId, 'clinic');
 
   useEffect(() => {
     fetchLiveData();
-
     if (autoRefresh) {
       const interval = setInterval(fetchLiveData, 4000);
       return () => clearInterval(interval);
     }
   }, [autoRefresh]);
 
-  // Listen for real-time socket updates for the clinic
   useEffect(() => {
     if (!socket || !stats?.clinicId) return;
-
     const handleUpdate = () => {
       fetchLiveData();
     };
-
     socket.on('queue:updated', handleUpdate);
     socket.on('TOKEN_CALLED', handleUpdate);
-
     return () => {
       socket.off('queue:updated', handleUpdate);
       socket.off('TOKEN_CALLED', handleUpdate);
     };
   }, [socket, stats?.clinicId]);
+
+  const handleAddWalkIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!walkInDoctor || !walkInName) {
+      toast.error('Please select a doctor and enter a patient name');
+      return;
+    }
+    setIsAddingWalkIn(true);
+    
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/tokens/walk-in`, {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({
+          doctorId: walkInDoctor,
+          patientName: walkInName,
+          patientAge: walkInAge ? parseInt(walkInAge) : null,
+          patientPhone: ''
+        }),
+      });
+      
+      const json = await res.json();
+      if (json.success) {
+        toast.success(`Walk-in token #${json.data.tokenNumber} added for ${walkInName}`);
+        setIsWalkInModalOpen(false);
+        setWalkInName('');
+        setWalkInAge('');
+        fetchLiveData();
+      } else {
+        toast.error(json.error || 'Failed to add walk-in patient');
+      }
+    } catch (err) {
+      toast.error('Error adding walk-in patient');
+    } finally {
+      setIsAddingWalkIn(false);
+    }
+  };
+
+  const handleNextPatient = async (doctorId: string) => {
+    if (isProcessing) return;
+    setIsProcessing(true);
+    setProcessingAction(`next-${doctorId}`);
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
+        method: 'PATCH',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ doctorId, action: 'next-patient' }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        toast.success(json.data.message);
+        fetchLiveData();
+      } else {
+        toast.error(json.error || 'Failed to advance queue');
+      }
+    } catch (err) {
+      toast.error('Error advancing queue');
+    } finally {
+      setIsProcessing(false);
+      setProcessingAction(null);
+    }
+  };
+
+  const handleSkipPatient = async (doctorId: string, tokenId?: string) => {
+    if (isProcessing) return;
+    setIsProcessing(true);
+    setProcessingAction(`skip-${doctorId}`);
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
+        method: 'PATCH',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ doctorId, action: 'skip-patient', tokenId }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        toast.info(json.data.message);
+        fetchLiveData();
+      } else {
+        toast.error(json.error || 'Failed to skip patient');
+      }
+    } catch (err) {
+      toast.error('Error skipping patient');
+    } finally {
+      setIsProcessing(false);
+      setProcessingAction(null);
+    }
+  };
+
+  const handleTogglePause = async (doctorId: string) => {
+    if (isProcessing) return;
+    setIsProcessing(true);
+    setProcessingAction(`pause-${doctorId}`);
+    
+    const isPaused = pausedDoctors.has(doctorId);
+    const action = isPaused ? 'resume-queue' : 'pause-queue';
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
+        method: 'PATCH',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+        body: JSON.stringify({ doctorId, action }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        toast.info(json.data.message);
+        setPausedDoctors(prev => {
+          const newSet = new Set(prev);
+          if (isPaused) newSet.delete(doctorId);
+          else newSet.add(doctorId);
+          return newSet;
+        });
+        fetchLiveData();
+      }
+    } catch (err) {
+      toast.error('Error toggling queue pause state');
+    } finally {
+      setIsProcessing(false);
+      setProcessingAction(null);
+    }
+  };
 
   const formatTime = (date: Date) => {
     return date.toLocaleTimeString('en-US', { 
@@ -128,7 +279,7 @@ export function LiveQueueDisplay() {
   const doctorQueues: LiveDoctorQueueCard[] = doctors.map(doc => {
     const docTokens = liveTokens.filter(t => t.doctorId === doc.id);
     const activeT = docTokens.find(t => t.status === 'in_progress' || t.status === 'In Progress') || docTokens.find(t => t.status === 'waiting');
-    const waitingTokens = docTokens.filter(t => t.status === 'waiting');
+    const waitingTokens = docTokens.filter(t => t.status === 'waiting' || t.status === 'Pending' || t.status === 'Checked-In');
 
     return {
       doctorId: doc.id,
@@ -142,14 +293,15 @@ export function LiveQueueDisplay() {
       endTime: doc.endTime || '17:00',
       currentToken: activeT ? activeT.tokenNumber : null,
       currentPatient: activeT ? activeT.patientName : null,
+      activeTokenId: activeT ? activeT.id : null,
       totalWaiting: waitingTokens.length,
-      status: activeT ? 'active' : 'paused'
+      status: activeT ? 'active' : 'paused',
+      waitingTokens,
+      image: doc.image || ''
     };
   });
 
   const clinicName = stats?.clinicName || 'Your Registered Clinic';
-  const totalServedToday = stats?.patientsServedToday ?? 0;
-  const avgWait = stats?.avgWaitingTimeMinutes ?? 0;
 
   return (
     <div className="space-y-6">
@@ -158,9 +310,79 @@ export function LiveQueueDisplay() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold mb-1">{clinicName} — Live Queue Display</h1>
-            <p className="text-white/80 text-sm">Real-time doctor queue monitoring and active token status</p>
+            <p className="text-white/80 text-sm">Real-time doctor queue monitoring and management</p>
           </div>
-          <div className="flex items-center justify-between md:justify-end gap-4">
+          <div className="flex items-center justify-between md:justify-end gap-4 flex-wrap">
+            <Dialog open={isWalkInModalOpen} onOpenChange={setIsWalkInModalOpen}>
+              <DialogTrigger asChild>
+                <Button className="bg-white text-teal-700 hover:bg-slate-100 shadow-md gap-2 rounded-xl border-0">
+                  <UserPlus className="w-4 h-4" />
+                  Add Walk-in
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-[425px]">
+                <form onSubmit={handleAddWalkIn}>
+                  <DialogHeader>
+                    <DialogTitle>Add Walk-in Patient</DialogTitle>
+                    <DialogDescription>
+                      Enter patient details and select a doctor to instantly issue a token.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="grid gap-4 py-4">
+                    <div className="grid gap-2">
+                      <Label>Select Doctor</Label>
+                      <Select value={walkInDoctor} onValueChange={setWalkInDoctor}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select a doctor" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {doctors.map((doc) => (
+                            <SelectItem key={doc.id} value={doc.id}>
+                              {doc.name} — {doc.specialization}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="name">Patient Name</Label>
+                      <Input
+                        id="name"
+                        value={walkInName}
+                        onChange={(e) => setWalkInName(e.target.value)}
+                        placeholder="e.g. John Doe"
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="age">Age (Optional)</Label>
+                      <Input
+                        id="age"
+                        type="number"
+                        value={walkInAge}
+                        onChange={(e) => setWalkInAge(e.target.value)}
+                        placeholder="e.g. 45"
+                        min="1"
+                        max="150"
+                      />
+                    </div>
+                  </div>
+                  <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => setIsWalkInModalOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={isAddingWalkIn || !walkInName || !walkInDoctor} className="bg-teal-600 hover:bg-teal-700 text-white">
+                      {isAddingWalkIn ? (
+                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Adding...</>
+                      ) : (
+                        'Add Patient'
+                      )}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+
             <Button
               variant="ghost"
               size="sm"
@@ -177,133 +399,174 @@ export function LiveQueueDisplay() {
         </div>
       </div>
 
-      {/* Loading state with Skeletons */}
       {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-          {[1, 2, 3].map((n) => (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          {[1, 2].map((n) => (
             <Card key={n} className="p-6 space-y-4">
-              <div className="flex items-center gap-3">
-                <Skeleton className="w-12 h-12 rounded-2xl" />
-                <div className="space-y-2 flex-1">
-                  <Skeleton className="h-5 w-3/4" />
-                  <Skeleton className="h-4 w-1/2" />
-                </div>
-              </div>
+              <Skeleton className="w-12 h-12 rounded-2xl" />
               <Skeleton className="h-36 w-full rounded-2xl" />
-              <div className="flex justify-between">
-                <Skeleton className="h-4 w-1/3" />
-                <Skeleton className="h-4 w-1/4" />
-              </div>
             </Card>
           ))}
         </div>
       ) : doctorQueues.length === 0 ? (
-        /* Empty state if 0 doctors in database */
         <Card className="p-12 text-center">
           <Stethoscope className="w-16 h-16 text-gray-300 mx-auto mb-4" />
           <h3 className="text-xl font-bold text-gray-900 mb-2">No Active Doctors on Roster</h3>
           <p className="text-sm text-gray-500 max-w-md mx-auto mb-6">
-            There are currently no doctors registered for {clinicName}. Please add doctors in the Doctor Management section to display their live queues here.
+            There are currently no doctors registered for {clinicName}.
           </p>
         </Card>
       ) : (
-        /* Doctor Queue Cards Grid */
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-          {doctorQueues.map((queue, index) => (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
+          {doctorQueues.map((queue, index) => {
+            const isPaused = pausedDoctors.has(queue.doctorId);
+            return (
             <motion.div
               key={queue.doctorId}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
             >
-              <Card className="ring-2 ring-teal-500/30 shadow-md hover:shadow-lg transition-all border-0">
-                <CardHeader className="flex flex-row items-start justify-between pb-4">
+              <Card className="ring-2 ring-teal-500/30 shadow-md transition-all border-0 overflow-hidden flex flex-col bg-white">
+                <CardHeader className="flex flex-row items-start justify-between pb-4 bg-slate-50 border-b border-slate-100">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center text-white font-bold text-lg shadow-sm">
-                      {queue.doctorName.split(' ')[1]?.charAt(0) || queue.doctorName.charAt(0)}
-                    </div>
+                    {queue.image ? (
+                      <img 
+                        src={queue.image} 
+                        alt={queue.doctorName} 
+                        className="w-12 h-12 rounded-2xl object-cover shadow-sm border border-slate-200"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center text-white font-bold text-lg shadow-sm">
+                        {queue.doctorName.split(' ')[1]?.charAt(0) || queue.doctorName.charAt(0)}
+                      </div>
+                    )}
                     <div>
                       <CardTitle className="text-lg">{queue.doctorName}</CardTitle>
                       <p className="text-sm text-teal-600 font-medium">{queue.specialization}</p>
                     </div>
                   </div>
-                  <Badge className="bg-green-100 text-green-700 border-0 hover:bg-green-200">
-                    <Play className="w-3 h-3 mr-1" />
-                    Active Queue
+                  <Badge className={isPaused ? "bg-orange-100 text-orange-700" : "bg-green-100 text-green-700 hover:bg-green-200"}>
+                    {isPaused ? <Pause className="w-3 h-3 mr-1" /> : <Play className="w-3 h-3 mr-1" />}
+                    {isPaused ? 'Paused' : 'Active'}
                   </Badge>
                 </CardHeader>
-                <CardContent>
-                  <div className="flex items-center justify-between text-xs text-muted-foreground mb-4 bg-slate-50 p-2 rounded-md border">
-                    <span>Timings: {queue.startTime} - {queue.endTime}</span>
-                    <span className="font-semibold text-slate-700">Fee: PKR {queue.consultationFee}</span>
-                  </div>
 
-                  {/* Current Token Display */}
-                  <AnimatePresence mode="wait">
-                    {queue.currentToken ? (
-                      <motion.div
-                        key={`current-${queue.currentToken}`}
-                        initial={{ scale: 0.95, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        exit={{ scale: 0.95, opacity: 0 }}
-                        className="bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl p-6 mb-4 text-center text-white shadow-md"
-                      >
-                        <div className="text-sm mb-1 text-white/80 font-medium tracking-wide uppercase">Now Serving</div>
-                        <div className="text-6xl font-bold mb-2 text-white">{queue.currentToken}</div>
-                        <div className="text-base font-medium text-white/90">{queue.currentPatient}</div>
-                      </motion.div>
-                    ) : (
-                      <div className="bg-gradient-to-br from-slate-50 to-teal-50/50 border border-teal-100 rounded-2xl p-6 mb-4 text-center">
-                        <AlertCircle className="w-10 h-10 text-teal-600/70 mx-auto mb-2" />
-                        <div className="text-slate-900 font-medium">Queue Initialized</div>
-                        <div className="text-xs text-muted-foreground mt-1">
-                          Ready to process tokens • Max {queue.maxTokensPerDay} tokens/day
+                <CardContent className="p-0 flex-1 flex flex-col">
+                  <div className="p-6 flex-1 flex flex-col">
+                    <div className="flex justify-between text-xs text-muted-foreground mb-4">
+                      <span>{queue.startTime} - {queue.endTime}</span>
+                      <span className="font-semibold text-slate-700">Fee: PKR {queue.consultationFee}</span>
+                    </div>
+
+                    <AnimatePresence mode="wait">
+                      {queue.currentToken ? (
+                        <motion.div
+                          key={`current-${queue.currentToken}`}
+                          initial={{ scale: 0.95, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          exit={{ scale: 0.95, opacity: 0 }}
+                          className="bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl p-6 text-center text-white shadow-md flex-1 flex flex-col justify-center min-h-[180px]"
+                        >
+                          <div className="text-sm mb-1 text-white/80 font-medium uppercase">Now Serving</div>
+                          <div className="text-6xl font-bold mb-2 text-white">#{queue.currentToken}</div>
+                          <div className="text-base font-medium text-white/90">{queue.currentPatient}</div>
+                        </motion.div>
+                      ) : (
+                        <div className="bg-gradient-to-br from-slate-50 to-teal-50/50 border border-teal-100 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
+                          <AlertCircle className="w-10 h-10 text-teal-600/70 mb-2" />
+                          <div className="text-slate-900 font-medium">Queue Empty</div>
+                          <div className="text-xs text-muted-foreground mt-1">Ready for tokens</div>
                         </div>
-                      </div>
-                    )}
-                  </AnimatePresence>
+                      )}
+                    </AnimatePresence>
 
-                {/* Footer Stats */}
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-muted-foreground">
-                  <div className="flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-teal-600" />
-                    <span>Avg: {String(queue.avgServiceDuration).padStart(2, '0')} mins / patient</span>
+                    {/* Inline Controls */}
+                    <div className="flex flex-wrap items-center justify-between mt-6 gap-2">
+                      <div className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isProcessing || !queue.currentToken}
+                          onClick={() => handleSkipPatient(queue.doctorId, queue.activeTokenId || undefined)}
+                          className="border-orange-200 text-orange-600 hover:bg-orange-50"
+                        >
+                          {processingAction === `skip-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <SkipForward className="w-4 h-4 mr-2" />}
+                          Skip
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={isProcessing || (!queue.currentToken && queue.totalWaiting === 0)}
+                          onClick={() => handleNextPatient(queue.doctorId)}
+                          className="bg-teal-600 hover:bg-teal-700 text-white"
+                        >
+                          {processingAction === `next-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
+                          {queue.currentToken ? 'Complete & Next' : 'Call Next Patient'}
+                        </Button>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={isProcessing}
+                        onClick={() => handleTogglePause(queue.doctorId)}
+                        className={isPaused ? "text-teal-600" : "text-orange-600"}
+                      >
+                        {processingAction === `pause-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : isPaused ? <Play className="w-4 h-4 mr-1" /> : <Pause className="w-4 h-4 mr-1" />}
+                        {isPaused ? 'Resume' : 'Pause'}
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Capacity: {queue.maxTokensPerDay}</span>
+
+                  {/* Expandable Pending Queue */}
+                  <div className="bg-slate-50 border-t border-slate-100">
+                    <button
+                      onClick={() => setExpandedDoctorId(expandedDoctorId === queue.doctorId ? null : queue.doctorId)}
+                      className="w-full p-4 flex items-center justify-between hover:bg-slate-100 transition-colors"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-slate-500" />
+                        <span className="font-semibold text-sm text-slate-700">Pending Queue ({queue.totalWaiting})</span>
+                      </div>
+                      {expandedDoctorId === queue.doctorId ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+                    </button>
+                    
+                    <AnimatePresence>
+                      {expandedDoctorId === queue.doctorId && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          className="overflow-hidden"
+                        >
+                          <div className="p-4 pt-0 space-y-2 max-h-[250px] overflow-y-auto">
+                            {queue.waitingTokens.length > 0 ? queue.waitingTokens.map((token, i) => (
+                              <div key={token.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
+                                <div className="flex items-center gap-3">
+                                  <div className="bg-teal-50 text-teal-700 font-bold w-10 h-10 rounded-lg flex items-center justify-center text-sm border border-teal-100">
+                                    #{token.tokenNumber}
+                                  </div>
+                                  <div>
+                                    <div className="font-semibold text-sm text-slate-900">{token.patientName}</div>
+                                    <div className="text-xs text-slate-500">{token.appointmentTime || `${i * (queue.avgServiceDuration || 15)} min wait`}</div>
+                                  </div>
+                                </div>
+                              </div>
+                            )) : (
+                              <div className="text-center py-4 text-sm text-slate-500 bg-white rounded-lg border border-slate-100">
+                                No patients in queue.
+                              </div>
+                            )}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
             </motion.div>
-          ))}
+          )})}
         </div>
       )}
-
-      {/* Summary Footer */}
-      <Card className="bg-slate-50/50 border shadow-sm">
-        <CardContent className="p-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 text-center">
-            <div>
-              <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1 font-semibold">Active Doctors</div>
-              <div className="text-3xl font-bold text-slate-900">{doctorQueues.length}</div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1 font-semibold">Clinic Roster</div>
-              <div className="text-3xl font-bold text-teal-600">{doctorQueues.length} Active</div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1 font-semibold">Served Today</div>
-              <div className="text-3xl font-bold text-blue-600">{totalServedToday}</div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1 font-semibold">Avg Waiting Time</div>
-              <div className="text-3xl font-bold text-orange-600">{avgWait > 0 ? `${avgWait} mins` : '00 mins'}</div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }

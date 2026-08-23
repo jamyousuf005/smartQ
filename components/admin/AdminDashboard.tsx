@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { DashboardOverview } from './DashboardOverview';
 import { DoctorManagement } from './DoctorManagement';
-import { QueueManagement } from './QueueManagement';
 import { ClinicSettings } from './ClinicSettings';
 import { LiveQueueDisplay } from './LiveQueueDisplay';
 
@@ -63,9 +62,8 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
 
   const menuItems = [
     { id: 'dashboard' as TabType, icon: LayoutDashboard, label: 'Dashboard' },
-    { id: 'live-display' as TabType, icon: Monitor, label: 'Live Display' },
     { id: 'doctors' as TabType, icon: UserCog, label: 'Doctors' },
-    { id: 'queue' as TabType, icon: Calendar, label: 'Queue Management' },
+    { id: 'queue' as TabType, icon: Calendar, label: 'Queue & Live Display' },
     { id: 'settings' as TabType, icon: Settings, label: 'Settings' },
   ];
 
@@ -179,8 +177,7 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
             >
               {activeTab === 'dashboard' && <DashboardOverview />}
               {activeTab === 'doctors' && <DoctorManagement />}
-              {activeTab === 'queue' && <QueueManagement />}
-              {activeTab === 'live-display' && <LiveQueueDisplay />}
+              {activeTab === 'queue' && <LiveQueueDisplay />}
               {activeTab === 'settings' && <ClinicSettings clinicData={clinicData} />}
             </motion.div>
           </AnimatePresence>

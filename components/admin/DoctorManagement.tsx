@@ -18,6 +18,7 @@ import { Skeleton } from '../ui/skeleton';
 import { AddDoctorDialog } from './AddDoctorDialog';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
 import { toast } from 'sonner';
+import { createClient } from '@/lib/supabase/client';
 
 export function DoctorManagement() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -92,7 +93,26 @@ export function DoctorManagement() {
       const response = await res.json();
       
       if (response.success) {
-        toast.success(newStatus ? 'Doctor marked as available' : 'Doctor marked as unavailable (Queue Paused)');
+        toast.success(newStatus ? 'Doctor marked as available' : 'Doctor marked as unavailable');
+        
+        // Also sync the queue state
+        try {
+          const supabase = createClient();
+          const { data: { session } } = await supabase.auth.getSession();
+          
+          const queueAction = newStatus ? 'resume-queue' : 'pause-queue';
+          await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
+            method: 'PATCH',
+            headers: { 
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${session?.access_token}`
+            },
+            body: JSON.stringify({ doctorId, action: queueAction }),
+          });
+        } catch (qErr) {
+          console.error('Queue state error:', qErr);
+        }
+
       } else {
         // Revert on failure
         toast.error(response.error || 'Failed to update availability');

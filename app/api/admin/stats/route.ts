@@ -102,7 +102,7 @@ export async function GET(request: Request) {
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
     const startOfNinetyDays = ninetyDaysAgo.toISOString().split('T')[0] + 'T00:00:00.000Z';
 
-    const [clinicRes, doctorsRes, dailyTokenRes, servedRes, monthlyTokenRes, revenueTokensRes, waitingRes] = await Promise.all([
+    const [clinicRes, doctorsRes, dailyTokenRes, servedRes, monthlyTokenRes, revenueTokensRes, waitingRes, skippedRes, cancelledRes] = await Promise.all([
       queryClient.from('clinics').select('id, clinic_name').eq('id', targetClinicId).single(),
       queryClient.from('doctors').select('*').eq('clinic_id', targetClinicId),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfDay),
@@ -110,6 +110,8 @@ export async function GET(request: Request) {
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfMonth),
       queryClient.from('tokens').select('created_at, doctors(consultation_fee)').eq('clinic_id', targetClinicId).eq('status', 'completed').gte('created_at', startOfNinetyDays),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'waiting').gte('created_at', startOfDay),
+      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'skipped').gte('created_at', startOfDay),
+      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'cancelled').gte('created_at', startOfDay),
     ]);
 
     if (clinicRes.error || !clinicRes.data) {
@@ -130,6 +132,8 @@ export async function GET(request: Request) {
     const patientsServedToday = servedRes.count || 0;
     const monthlyTokenCount = monthlyTokenRes.count || 0;
     const patientsWaitingToday = waitingRes.count || 0;
+    const patientsSkippedToday = skippedRes.count || 0;
+    const patientsCancelledToday = cancelledRes.count || 0;
     
     const revenueTokens = revenueTokensRes.data || [];
     
@@ -183,6 +187,8 @@ export async function GET(request: Request) {
       monthlyTokenCount,
       monthlyServedCount,
       patientsWaitingToday,
+      patientsSkippedToday,
+      patientsCancelledToday,
       totalMonthlyRevenue,
       revenueTrend,
       avgWaitingTimeMinutes,

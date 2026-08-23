@@ -82,6 +82,8 @@ export function DashboardOverview() {
   const doctorStats = stats?.doctorStats || [];
 
   const waitingToday = stats?.patientsWaitingToday ?? 0;
+  const skippedToday = stats?.patientsSkippedToday ?? 0;
+  const cancelledToday = stats?.patientsCancelledToday ?? 0;
 
   const statCards = [
     {
@@ -117,9 +119,9 @@ export function DashboardOverview() {
   // Dynamic token distribution chart data
   const tokenDistribution = [
     { status: 'Completed', count: servedToday, color: '#10b981' },
-    { status: 'In Queue', count: Math.max(0, dailyTokens - servedToday), color: '#3b82f6' },
-    { status: 'Skipped', count: 0, color: '#f59e0b' },
-    { status: 'Cancelled', count: 0, color: '#ef4444' },
+    { status: 'In Queue', count: waitingToday, color: '#3b82f6' },
+    { status: 'Skipped', count: skippedToday, color: '#f59e0b' },
+    { status: 'Cancelled', count: cancelledToday, color: '#ef4444' },
   ];
 
   return (
