@@ -161,6 +161,20 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     const startOfDay = `${today}T00:00:00.000Z`;
     const endOfDay = `${today}T23:59:59.999Z`;
 
+    const { data: activePatientToken } = await queryClient
+      .from('tokens')
+      .select('id')
+      .eq('patient_id', targetUserId)
+      .in('status', ['waiting', 'in_progress'])
+      .gte('created_at', startOfDay)
+      .lte('created_at', endOfDay)
+      .limit(1)
+      .maybeSingle();
+
+    if (activePatientToken) {
+      return res.status(400).json({ success: false, error: 'You already have an active token for today. Please wait for your turn or cancel your existing token to book a new one.' });
+    }
+
     const { count: existingTokensCount } = await queryClient
       .from('tokens')
       .select('id', { count: 'exact', head: true })
