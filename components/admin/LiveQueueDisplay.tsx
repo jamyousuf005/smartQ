@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -431,9 +432,11 @@ export function LiveQueueDisplay() {
                 <CardHeader className="flex flex-row items-start justify-between pb-4 bg-slate-50 border-b border-slate-100">
                   <div className="flex items-center gap-3">
                     {queue.image ? (
-                      <img 
+                      <Image 
                         src={queue.image} 
                         alt={queue.doctorName} 
+                        width={48}
+                        height={48}
                         className="w-12 h-12 rounded-2xl object-cover shadow-sm border border-slate-200"
                       />
                     ) : (

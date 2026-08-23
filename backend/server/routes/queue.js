@@ -43,7 +43,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     // 1. Fetch Doctor details
     const { data: doctor } = await queryClient
       .from('doctors')
-      .select('*')
+      .select('id, name, clinic_id')
       .eq('id', doctorId)
       .single();
 
@@ -56,7 +56,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     // 2. Fetch or create active Queue row for doctor today
     let { data: queue } = await queryClient
       .from('queues')
-      .select('*')
+      .select('id, is_paused, is_active')
       .eq('doctor_id', doctorId)
       .eq('date', today)
       .single();
