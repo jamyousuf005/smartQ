@@ -54,21 +54,22 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     const startOfDay = `${today}T00:00:00.000Z`;
     const endOfDay = `${today}T23:59:59.999Z`;
 
-    const { count: existingTokensCount } = await queryClient
+    // Check if there is already an active patient being served today for this doctor
+    const { data: activeToken } = await queryClient
       .from('tokens')
-      .select('id', { count: 'exact', head: true })
+      .select('id')
       .eq('doctor_id', doctorId)
+      .eq('status', 'in_progress')
       .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay);
+      .lte('created_at', endOfDay)
+      .limit(1)
+      .maybeSingle();
 
-    const tokenNumber = (existingTokensCount || 0) + 1;
-
-    if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
-      return res.status(400).json({ success: false, error: `Daily appointment limit reached for ${doctor.name}.` });
-    }
+    const shouldAutoServe = !activeToken;
+    const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
 
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const tokensAhead = Math.max(0, tokenNumber - 1);
+    const tokensAhead = shouldAutoServe ? 0 : Math.max(0, tokenNumber - 1);
     const estimatedWaitMinutes = tokensAhead * avgDurationMins;
     const estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
@@ -81,7 +82,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
         walk_in_patient_name: patientName,
         walk_in_patient_phone: patientPhone || '',
         token_number: tokenNumber,
-        status: 'waiting',
+        status: initialStatus,
         estimated_time: estimatedTime,
         notes: notes || 'Walk-in Patient',
       }])
@@ -97,9 +98,15 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
         doctor_id: doctorId,
         is_active: true,
         is_paused: false,
-        current_token_id: token.id,
+        current_token_id: shouldAutoServe ? token.id : null,
         date: today,
       }]);
+    } else if (shouldAutoServe) {
+      await queryClient.from('queues').update({
+        current_token_id: token.id,
+        is_active: true,
+        is_paused: false,
+      }).eq('id', existingQueue.id);
     }
 
     const responsePayload = {
@@ -118,12 +125,35 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       createdAt: token.created_at,
     };
 
+    const queueUpdatePayload = {
+      doctorId,
+      clinicId,
+      tokenNumber,
+      currentTokenNumber: shouldAutoServe ? token.token_number : null,
+      currentTokenPatientName: shouldAutoServe ? token.walk_in_patient_name : null,
+      activeTokenId: shouldAutoServe ? token.id : null,
+      token: responsePayload,
+      actionExecuted: shouldAutoServe ? 'auto-start-serving' : 'token-created',
+    };
+
     io.to(`doctor:${doctorId}`).emit('token:created', responsePayload);
-    io.to(`clinic:${clinicId}`).emit('queue:updated', { doctorId, tokenNumber });
+    io.to(`clinic:${clinicId}`).emit('token:created', responsePayload);
+    io.to(`token:${token.id}`).emit('token:created', responsePayload);
+
+    io.to(`doctor:${doctorId}`).emit('queue:updated', queueUpdatePayload);
+    io.to(`clinic:${clinicId}`).emit('queue:updated', queueUpdatePayload);
+    io.to(`token:${token.id}`).emit('queue:updated', queueUpdatePayload);
+
+    if (shouldAutoServe) {
+      io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', queueUpdatePayload);
+      io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', queueUpdatePayload);
+      io.to(`token:${token.id}`).emit('TOKEN_CALLED', queueUpdatePayload);
+    }
+
     io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
     io.to(`clinic:${clinicId}`).emit('ETA_UPDATED', { doctorId, clinicId });
 
-    if (redisClient) {
+    if (redisClient && redisClient.status === 'ready') {
       const keysToDelete = [
         `tokens:doctor:${doctorId}:${today}`,
         `tokens:clinic:${clinicId}:${today}`,
@@ -188,8 +218,22 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
     }
 
+    // Check if there is already an active patient being served today for this doctor
+    const { data: activeToken } = await queryClient
+      .from('tokens')
+      .select('id')
+      .eq('doctor_id', doctorId)
+      .eq('status', 'in_progress')
+      .gte('created_at', startOfDay)
+      .lte('created_at', endOfDay)
+      .limit(1)
+      .maybeSingle();
+
+    const shouldAutoServe = !activeToken;
+    const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
+
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const tokensAhead = Math.max(0, tokenNumber - 1);
+    const tokensAhead = shouldAutoServe ? 0 : Math.max(0, tokenNumber - 1);
     const estimatedWaitMinutes = tokensAhead * avgDurationMins;
     const estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
@@ -200,7 +244,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
         doctor_id: doctorId,
         patient_id: targetUserId,
         token_number: tokenNumber,
-        status: 'waiting',
+        status: initialStatus,
         estimated_time: estimatedTime,
         notes: notes || null,
       }])
@@ -216,9 +260,15 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
         doctor_id: doctorId,
         is_active: true,
         is_paused: false,
-        current_token_id: token.id,
+        current_token_id: shouldAutoServe ? token.id : null,
         date: today,
       }]);
+    } else if (shouldAutoServe) {
+      await queryClient.from('queues').update({
+        current_token_id: token.id,
+        is_active: true,
+        is_paused: false,
+      }).eq('id', existingQueue.id);
     }
 
     const responsePayload = {
@@ -238,12 +288,35 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       createdAt: token.created_at,
     };
 
+    const queueUpdatePayload = {
+      doctorId,
+      clinicId,
+      tokenNumber,
+      currentTokenNumber: shouldAutoServe ? token.token_number : null,
+      currentTokenPatientName: shouldAutoServe ? patientProfile?.name || 'Patient' : null,
+      activeTokenId: shouldAutoServe ? token.id : null,
+      token: responsePayload,
+      actionExecuted: shouldAutoServe ? 'auto-start-serving' : 'token-created',
+    };
+
     io.to(`doctor:${doctorId}`).emit('token:created', responsePayload);
-    io.to(`clinic:${clinicId}`).emit('queue:updated', { doctorId, tokenNumber });
+    io.to(`clinic:${clinicId}`).emit('token:created', responsePayload);
+    io.to(`token:${token.id}`).emit('token:created', responsePayload);
+
+    io.to(`doctor:${doctorId}`).emit('queue:updated', queueUpdatePayload);
+    io.to(`clinic:${clinicId}`).emit('queue:updated', queueUpdatePayload);
+    io.to(`token:${token.id}`).emit('queue:updated', queueUpdatePayload);
+
+    if (shouldAutoServe) {
+      io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', queueUpdatePayload);
+      io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', queueUpdatePayload);
+      io.to(`token:${token.id}`).emit('TOKEN_CALLED', queueUpdatePayload);
+    }
+
     io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
     io.to(`clinic:${clinicId}`).emit('ETA_UPDATED', { doctorId, clinicId });
 
-    if (redisClient) {
+    if (redisClient && redisClient.status === 'ready') {
       const keysToDelete = [
         `tokens:doctor:${doctorId}:${today}`,
         `tokens:clinic:${clinicId}:${today}`,
@@ -452,6 +525,12 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
       clinicId: token.clinic_id,
       cancelledTokenNumber: token.token_number,
     });
+    io.to(`clinic:${token.clinic_id}`).emit('queue:updated', {
+      doctorId: token.doctor_id,
+      clinicId: token.clinic_id,
+      cancelledTokenNumber: token.token_number,
+    });
+    io.to(`token:${tokenId}`).emit('token:updated', { id: updatedToken.id, status: updatedToken.status });
     io.to(`doctor:${token.doctor_id}`).emit('ETA_UPDATED', { doctorId: token.doctor_id, clinicId: token.clinic_id });
     io.to(`clinic:${token.clinic_id}`).emit('ETA_UPDATED', { doctorId: token.doctor_id, clinicId: token.clinic_id });
 

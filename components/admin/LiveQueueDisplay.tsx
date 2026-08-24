@@ -42,7 +42,6 @@ interface LiveDoctorQueueCard {
 
 export function LiveQueueDisplay() {
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [autoRefresh, setAutoRefresh] = useState(true);
   const [doctors, setDoctors] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -88,6 +87,7 @@ export function LiveQueueDisplay() {
         setDoctors(doctorsJson.data);
       }
 
+      
       if (statsJson.success && statsJson.data) {
         setStats(statsJson.data);
       }
@@ -106,22 +106,32 @@ export function LiveQueueDisplay() {
 
   useEffect(() => {
     fetchLiveData();
-    if (autoRefresh) {
-      const interval = setInterval(fetchLiveData, 4000);
-      return () => clearInterval(interval);
-    }
-  }, [autoRefresh]);
+  }, []);
 
   useEffect(() => {
     if (!socket || !stats?.clinicId) return;
     const handleUpdate = () => {
       fetchLiveData();
     };
+
     socket.on('queue:updated', handleUpdate);
+    socket.on('token:created', handleUpdate);
     socket.on('TOKEN_CALLED', handleUpdate);
+    socket.on('ETA_UPDATED', handleUpdate);
+    socket.on('NEXT_PATIENT', handleUpdate);
+    socket.on('PATIENT_SERVED', handleUpdate);
+    socket.on('PATIENT_SKIPPED', handleUpdate);
+    socket.on('PATIENT_CANCELLED', handleUpdate);
+
     return () => {
       socket.off('queue:updated', handleUpdate);
+      socket.off('token:created', handleUpdate);
       socket.off('TOKEN_CALLED', handleUpdate);
+      socket.off('ETA_UPDATED', handleUpdate);
+      socket.off('NEXT_PATIENT', handleUpdate);
+      socket.off('PATIENT_SERVED', handleUpdate);
+      socket.off('PATIENT_SKIPPED', handleUpdate);
+      socket.off('PATIENT_CANCELLED', handleUpdate);
     };
   }, [socket, stats?.clinicId]);
 
@@ -387,11 +397,11 @@ export function LiveQueueDisplay() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setAutoRefresh(!autoRefresh)}
+              onClick={() => fetchLiveData()}
               className="bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs"
             >
-              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${autoRefresh ? 'animate-spin' : ''}`} />
-              {autoRefresh ? 'Live Syncing' : 'Paused'}
+              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+              {isConnected ? '⚡ Live WebSocket' : 'Refresh'}
             </Button>
             <div className="text-right">
               <div className="text-3xl font-mono tracking-tight">{formatTime(currentTime)}</div>

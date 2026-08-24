@@ -218,7 +218,15 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
 
     io.to(`doctor:${doctorId}`).emit('queue:updated', queueState);
     io.to(`clinic:${clinicId}`).emit('queue:updated', queueState);
-    console.log(`📢 Emitted 'queue:updated' to rooms doctor:${doctorId} and clinic:${clinicId}`);
+    if (updatedToken) {
+      io.to(`token:${updatedToken.id}`).emit('token:updated', queueState);
+      io.to(`token:${updatedToken.id}`).emit('queue:updated', queueState);
+    }
+    if (currentToken) {
+      io.to(`token:${currentToken.id}`).emit('token:updated', queueState);
+      io.to(`token:${currentToken.id}`).emit('queue:updated', queueState);
+    }
+    console.log(`📢 Emitted 'queue:updated' to rooms doctor:${doctorId}, clinic:${clinicId}, and active token rooms`);
 
     // SRS Specific Events
     let srsEvent = null;
@@ -237,10 +245,12 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     if (srsEvent) {
       io.to(`doctor:${doctorId}`).emit(srsEvent, queueState);
       io.to(`clinic:${clinicId}`).emit(srsEvent, queueState);
+      if (updatedToken) io.to(`token:${updatedToken.id}`).emit(srsEvent, queueState);
+      if (currentToken) io.to(`token:${currentToken.id}`).emit(srsEvent, queueState);
       console.log(`📢 Emitted SRS Event '${srsEvent}' to rooms doctor:${doctorId} and clinic:${clinicId}`);
     }
 
-    if (redisClient) {
+    if (redisClient && redisClient.status === 'ready') {
       const keysToDelete = [
         `tokens:doctor:${doctorId}:${today}`,
         `tokens:clinic:${clinicId}:${today}`,

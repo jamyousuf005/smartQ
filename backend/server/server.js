@@ -32,30 +32,38 @@ if (process.env.REDIS_URL) {
   const redisOptions = {
     family: 4, // Force IPv4 to prevent Node.js DNS resolution errors
     tls: { rejectUnauthorized: false }, // Required for some Upstash instances
-    connectTimeout: 15000, // 15 seconds timeout
+    connectTimeout: 10000, // 10 seconds timeout
     keepAlive: 10000,
+    maxRetriesPerRequest: null,
     retryStrategy(times) {
-      // Exponential backoff for reconnects (max 3 seconds) to prevent DNS spam
-      const delay = Math.min(times * 100, 3000);
-      return delay;
+      if (times > 5) {
+        console.warn('⚠️ Socket.io Redis Adapter: Reconnect limit reached (5 attempts). Running in memory mode.');
+        return null; // Stop retrying after 5 failed attempts
+      }
+      // Exponential backoff for reconnects (max 2 seconds) to prevent DNS spam
+      return Math.min(times * 200, 2000);
     },
     reconnectOnError(err) {
       const targetError = "READONLY";
-      if (err.message.includes(targetError)) {
+      if (err.message && err.message.includes(targetError)) {
         return true;
       }
-      return false; // Only reconnect for specific errors, rely on retryStrategy for drops
+      return false; // Only reconnect for specific errors
     }
   };
   
-  const pubClient = new Redis(process.env.REDIS_URL, redisOptions);
-  const subClient = pubClient.duplicate();
-  
-  pubClient.on('error', (err) => console.error('Redis Pub Client Error', err));
-  subClient.on('error', (err) => console.error('Redis Sub Client Error', err));
+  try {
+    const pubClient = new Redis(process.env.REDIS_URL, redisOptions);
+    const subClient = pubClient.duplicate();
+    
+    pubClient.on('error', (err) => console.error('Redis Pub Client Error:', err.message || err));
+    subClient.on('error', (err) => console.error('Redis Sub Client Error:', err.message || err));
 
-  io.adapter(createAdapter(pubClient, subClient));
-  console.log('🔗 Redis Pub/Sub Adapter connected to Socket.io');
+    io.adapter(createAdapter(pubClient, subClient));
+    console.log('🔗 Redis Pub/Sub Adapter connected to Socket.io');
+  } catch (err) {
+    console.error('⚠️ Failed to initialize Redis Pub/Sub Adapter:', err.message);
+  }
 } else {
   console.log('⚠️ No REDIS_URL found. Socket.io running in isolated memory mode.');
 }
