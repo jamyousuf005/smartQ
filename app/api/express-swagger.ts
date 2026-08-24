@@ -34,10 +34,28 @@
  *       200:
  *         description: Queue control operation executed successfully
  *
+ * /api/patient/queue/live/{doctorId}:
+ *   get:
+ *     summary: Real-Time Doctor Live Queue Tracking Snapshot (Patient App / Public Screen) [EXPRESS NODE]
+ *     description: Retrieves the complete real-time live queue snapshot for a doctor today. Shows doctor availability, currently serving token number, current patient name, count of waiting and completed tokens, and full token list. Public endpoint for patient live tracking.
+ *     tags:
+ *       - Patient APIs
+ *     parameters:
+ *       - in: path
+ *         name: doctorId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Doctor UUID
+ *     responses:
+ *       200:
+ *         description: Live queue snapshot retrieved successfully
+ *
  * /api/admin/tokens/walk-in:
  *   post:
  *     summary: Issue Manual Walk-In Token (Admin Web Dashboard) [EXPRESS NODE]
- *     description: Receptionist issues a manual walk-in token for a patient visiting the clinic physically without using the mobile app. Emits ETA_UPDATED event. Make sure to call this on the Express server base URL.
+ *     description: Receptionist issues a manual walk-in token for a patient. If no pending or active tokens exist for this doctor today, the token automatically starts serving (in_progress) immediately. Broadcasts Socket.io events (token:created, queue:updated, TOKEN_CALLED, ETA_UPDATED).
  *     tags:
  *       - Admin / Receptionist APIs
  *     security:
@@ -72,7 +90,7 @@
  * /api/patient/tokens:
  *   post:
  *     summary: Book Patient Appointment Token (Patient App) [EXPRESS NODE]
- *     description: Patient selects a doctor and books a sequential queue token for today's consultation. Calculates initial ETA and broadcasts ETA_UPDATED WebSocket event.
+ *     description: Patient books a queue token for today's consultation. If no pending or active tokens exist for the doctor today, the token automatically starts serving (in_progress) immediately. Broadcasts Socket.io events (token:created, queue:updated, TOKEN_CALLED, ETA_UPDATED).
  *     tags:
  *       - Patient APIs
  *     security:
@@ -100,7 +118,7 @@
  *         description: Token booked successfully
  *   get:
  *     summary: Retrieve Doctor, Clinic, or Patient Tokens List (Patient App) [EXPRESS NODE]
- *     description: Patients can view tokens by specifying doctorId, clinicId, or userId.
+ *     description: Retrieve today's tokens. Specify doctorId to view all tokens for a doctor for live queue tracking, clinicId for all clinic tokens, or userId for patient's own tokens.
  *     tags:
  *       - Patient APIs
  *     security:
@@ -111,16 +129,19 @@
  *         required: false
  *         schema:
  *           type: string
+ *         description: Doctor UUID to retrieve live queue tokens
  *       - in: query
  *         name: clinicId
  *         required: false
  *         schema:
  *           type: string
+ *         description: Clinic UUID to retrieve clinic tokens
  *       - in: query
  *         name: userId
  *         required: false
  *         schema:
  *           type: string
+ *         description: Patient UUID to retrieve patient's own tokens
  *     responses:
  *       200:
  *         description: Tokens retrieved successfully
@@ -196,4 +217,4 @@
  *     responses:
  *       200:
  *         description: Doctor availability status updated successfully
- */
+ * */

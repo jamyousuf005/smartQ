@@ -265,3 +265,85 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, error: err.message || 'Failed to execute queue control' });
   }
 });
+
+// GET /api/queue/live/:doctorId (or /api/patient/queue/live/:doctorId)
+// Public / Patient endpoint to retrieve complete real-time queue snapshot for a doctor
+queueRouter.get('/live/:doctorId', async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+    const today = new Date().toISOString().split('T')[0];
+    const startOfDay = `${today}T00:00:00.000Z`;
+    const endOfDay = `${today}T23:59:59.999Z`;
+
+    const queryClient = createAdminClient();
+
+    // Fetch Doctor details
+    const { data: doctor, error: docErr } = await queryClient
+      .from('doctors')
+      .select('id, name, specialization, image, clinic_id, is_active, avg_service_duration')
+      .eq('id', doctorId)
+      .single();
+
+    if (docErr || !doctor) {
+      return res.status(404).json({ success: false, error: 'Doctor record not found' });
+    }
+
+    // Fetch Queue state for today
+    const { data: queue } = await queryClient
+      .from('queues')
+      .select('*')
+      .eq('doctor_id', doctorId)
+      .eq('date', today)
+      .maybeSingle();
+
+    // Fetch all today's tokens for this doctor
+    const { data: tokens } = await queryClient
+      .from('tokens')
+      .select('*, profiles(name)')
+      .eq('doctor_id', doctorId)
+      .gte('created_at', startOfDay)
+      .lte('created_at', endOfDay)
+      .order('token_number', { ascending: true });
+
+    const currentToken = (tokens || []).find(t => t.status === 'in_progress');
+    const waitingTokens = (tokens || []).filter(t => t.status === 'waiting');
+    const completedTokens = (tokens || []).filter(t => t.status === 'completed');
+
+    const formattedTokens = (tokens || []).map(t => {
+      const isWalkIn = !t.patient_id && Boolean(t.walk_in_patient_name);
+      return {
+        id: t.id,
+        tokenNumber: t.token_number,
+        patientName: isWalkIn ? t.walk_in_patient_name : (t.profiles?.name || 'Patient'),
+        status: t.status,
+        estimatedTime: t.estimated_time,
+        tokenType: isWalkIn ? 'walk_in' : 'online_app',
+        createdAt: t.created_at,
+      };
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        doctorId: doctor.id,
+        doctorName: doctor.name,
+        specialization: doctor.specialization,
+        doctorImage: doctor.image || '',
+        clinicId: doctor.clinic_id,
+        isAvailable: doctor.is_active,
+        isQueueActive: queue?.is_active ?? true,
+        isQueuePaused: queue?.is_paused ?? false,
+        currentTokenNumber: currentToken?.token_number || null,
+        currentTokenPatientName: currentToken ? (currentToken.walk_in_patient_name || currentToken.profiles?.name || 'Patient') : null,
+        activeTokenId: currentToken?.id || null,
+        totalTokensToday: (tokens || []).length,
+        totalWaiting: waitingTokens.length,
+        totalServed: completedTokens.length,
+        tokens: formattedTokens,
+      }
+    });
+  } catch (err) {
+    console.error('Error fetching live queue:', err);
+    return res.status(500).json({ success: false, error: err.message || 'Failed to fetch live queue' });
+  }
+});

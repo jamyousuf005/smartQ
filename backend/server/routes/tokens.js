@@ -54,22 +54,28 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     const startOfDay = `${today}T00:00:00.000Z`;
     const endOfDay = `${today}T23:59:59.999Z`;
 
-    // Check if there is already an active patient being served today for this doctor
-    const { data: activeToken } = await queryClient
+    // Check if there are any active or pending tokens (in_progress or waiting) for this doctor today
+    const { count: activeOrPendingCount } = await queryClient
       .from('tokens')
-      .select('id')
+      .select('id', { count: 'exact', head: true })
       .eq('doctor_id', doctorId)
-      .eq('status', 'in_progress')
+      .in('status', ['waiting', 'in_progress'])
       .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay)
-      .limit(1)
-      .maybeSingle();
+      .lte('created_at', endOfDay);
 
-    const shouldAutoServe = !activeToken;
+    const shouldAutoServe = (activeOrPendingCount || 0) === 0;
     const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
 
+    const { count: waitingAheadCount } = await queryClient
+      .from('tokens')
+      .select('id', { count: 'exact', head: true })
+      .eq('doctor_id', doctorId)
+      .eq('status', 'waiting')
+      .gte('created_at', startOfDay)
+      .lte('created_at', endOfDay);
+
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const tokensAhead = shouldAutoServe ? 0 : Math.max(0, tokenNumber - 1);
+    const tokensAhead = shouldAutoServe ? 0 : (waitingAheadCount || 0);
     const estimatedWaitMinutes = tokensAhead * avgDurationMins;
     const estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
@@ -218,22 +224,28 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
     }
 
-    // Check if there is already an active patient being served today for this doctor
-    const { data: activeToken } = await queryClient
+    // Check if there are any active or pending tokens (in_progress or waiting) for this doctor today
+    const { count: activeOrPendingCount } = await queryClient
       .from('tokens')
-      .select('id')
+      .select('id', { count: 'exact', head: true })
       .eq('doctor_id', doctorId)
-      .eq('status', 'in_progress')
+      .in('status', ['waiting', 'in_progress'])
       .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay)
-      .limit(1)
-      .maybeSingle();
+      .lte('created_at', endOfDay);
 
-    const shouldAutoServe = !activeToken;
+    const shouldAutoServe = (activeOrPendingCount || 0) === 0;
     const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
 
+    const { count: waitingAheadCount } = await queryClient
+      .from('tokens')
+      .select('id', { count: 'exact', head: true })
+      .eq('doctor_id', doctorId)
+      .eq('status', 'waiting')
+      .gte('created_at', startOfDay)
+      .lte('created_at', endOfDay);
+
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const tokensAhead = shouldAutoServe ? 0 : Math.max(0, tokenNumber - 1);
+    const tokensAhead = shouldAutoServe ? 0 : (waitingAheadCount || 0);
     const estimatedWaitMinutes = tokensAhead * avgDurationMins;
     const estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
@@ -359,16 +371,13 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
       }
     }
 
-    if (isAdmin) {
-      if (doctorId) query = query.eq('doctor_id', doctorId);
-      if (clinicId) query = query.eq('clinic_id', clinicId);
-      // Fallback for admins: only show their clinic's tokens if no filter is provided
-      if (!doctorId && !clinicId && userClinicId) {
-        query = query.eq('clinic_id', userClinicId);
-      }
-    } else {
-      // Regular patients can ONLY view their own tokens, ignoring any doctorId or clinicId filters they try to pass.
-      if (!user?.id) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    if (doctorId) {
+      query = query.eq('doctor_id', doctorId);
+    } else if (clinicId) {
+      query = query.eq('clinic_id', clinicId);
+    } else if (isAdmin && userClinicId) {
+      query = query.eq('clinic_id', userClinicId);
+    } else if (user?.id) {
       query = query.eq('patient_id', user.id);
     }
 

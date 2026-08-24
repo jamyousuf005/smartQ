@@ -73,6 +73,8 @@ app.set('io', io);
 
 // API Routes
 app.use('/api/admin/queue', queueRouter);
+app.use('/api/patient/queue', queueRouter);
+app.use('/api/queue', queueRouter);
 app.use('/api/patient/tokens', tokensRouter);
 app.use('/api/admin/tokens', tokensRouter); // tokensRouter handles /walk-in
 app.use('/api/admin/doctors', doctorsRouter);
