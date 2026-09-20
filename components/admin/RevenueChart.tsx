@@ -31,7 +31,7 @@ import { Badge } from "@/components/ui/badge"
 const chartConfig = {
   revenue: {
     label: "Revenue",
-    color: "#10b981", // matches green-500 from the project theme
+    color: "#10b981", // Mytheme
   },
 } satisfies ChartConfig
 
