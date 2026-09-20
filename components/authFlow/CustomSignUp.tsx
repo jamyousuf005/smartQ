@@ -36,7 +36,7 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [role, setRole] = useState('patient');
+  const [role, setRole] = useState('admin');
   const router = useRouter();
 
   const { requirements, strength } = checkPasswordStrength(password);
@@ -44,7 +44,9 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      setRole(localStorage.getItem('selectedRole') || 'patient');
+      // Force admin role for web app signups
+      localStorage.setItem('selectedRole', 'admin');
+      setRole('admin');
     }
     
     supabase.auth.getUser().then(({ data: { user } }) => {

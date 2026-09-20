@@ -104,6 +104,14 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Generic join handler (e.g. socket.emit('join', 'doctor:xxx') or socket.emit('join', 'clinic:yyy'))
+  socket.on('join', (roomName) => {
+    if (roomName) {
+      socket.join(roomName);
+      console.log(`Socket ${socket.id} joined generic room: ${roomName}`);
+    }
+  });
+
   socket.on('disconnect', () => {
     console.log(`⚡ Socket disconnected: ${socket.id}`);
   });

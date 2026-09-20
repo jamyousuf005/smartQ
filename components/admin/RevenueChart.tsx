@@ -71,6 +71,10 @@ export function RevenueChart({
     });
   }, [data, timeRange]);
 
+  const displayedTotal = React.useMemo(() => {
+    return filteredData.reduce((sum, item) => sum + (Number(item.revenue) || 0), 0);
+  }, [filteredData]);
+
   return (
     <Card className="p-0 border shadow-sm">
       <CardHeader className="flex flex-col items-stretch space-y-0 border-b p-0 sm:flex-row">
@@ -81,7 +85,7 @@ export function RevenueChart({
               <Skeleton className="h-6 w-28 rounded-full" />
             ) : (
               <Badge className="bg-green-50 text-green-700 border-green-200">
-                Total: PKR {totalMonthlyRevenue?.toLocaleString() || 0}
+                Total: PKR {displayedTotal.toLocaleString()}
               </Badge>
             )}
           </div>
@@ -114,17 +118,17 @@ export function RevenueChart({
       
       <CardContent className="px-2 sm:p-6">
         {loading ? (
-          <Skeleton className="h-[250px] w-full rounded-xl" />
+          <Skeleton className="h-[350px] w-full rounded-xl" />
         ) : filteredData.length === 0 ? (
-          <div className="flex items-center justify-center h-[250px] border-2 border-dashed border-gray-100 rounded-xl">
+          <div className="flex items-center justify-center h-[350px] border-2 border-dashed border-gray-100 rounded-xl">
              <p className="text-gray-500">No revenue data for selected time range.</p>
           </div>
         ) : (
           <ChartContainer
             config={chartConfig}
-            className="aspect-auto h-[250px] w-full"
+            className="aspect-auto h-[400px] w-full"
           >
-            <AreaChart data={filteredData} margin={{ left: 12, right: 12 }}>
+            <AreaChart data={filteredData} margin={{ top: 24, left: 12, right: 12, bottom: 0 }}>
               <defs>
                 <linearGradient id="fillRevenue" x1="0" y1="0" x2="0" y2="1">
                   <stop

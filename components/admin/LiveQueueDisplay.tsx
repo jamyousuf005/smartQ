@@ -278,6 +278,32 @@ export function LiveQueueDisplay() {
     }
   };
 
+  const handleCancelToken = async (tokenId: string, tokenNumber: number) => {
+    if (!confirm(`Are you sure you want to remove token #${tokenNumber} from the queue?`)) return;
+    
+    try {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/tokens/${tokenId}/cancel`, {
+        method: 'PATCH',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session?.access_token}`
+        },
+      });
+      const json = await res.json();
+      if (json.success) {
+        toast.success(json.message || `Token #${tokenNumber} removed successfully`);
+        fetchLiveData();
+      } else {
+        toast.error(json.error || 'Failed to remove token');
+      }
+    } catch (err) {
+      toast.error('Error removing token');
+    }
+  };
+
   const formatTime = (date: Date) => {
     return date.toLocaleTimeString('en-US', { 
       hour: '2-digit', 
@@ -290,7 +316,10 @@ export function LiveQueueDisplay() {
   const doctorQueues: LiveDoctorQueueCard[] = doctors.map(doc => {
     const docTokens = liveTokens.filter(t => t.doctorId === doc.id);
     const activeT = docTokens.find(t => t.status === 'in_progress' || t.status === 'In Progress') || docTokens.find(t => t.status === 'waiting');
-    const waitingTokens = docTokens.filter(t => t.status === 'waiting' || t.status === 'Pending' || t.status === 'Checked-In');
+    const waitingTokens = docTokens.filter(t => 
+      (t.status === 'waiting' || t.status === 'Pending' || t.status === 'Checked-In') &&
+      (!activeT || t.id !== activeT.id)
+    );
 
     return {
       doctorId: doc.id,
@@ -553,7 +582,7 @@ export function LiveQueueDisplay() {
                         >
                           <div className="p-4 pt-0 space-y-2 max-h-[250px] overflow-y-auto">
                             {queue.waitingTokens.length > 0 ? queue.waitingTokens.map((token, i) => (
-                              <div key={token.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
+                              <div key={token.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-slate-200 shadow-sm group">
                                 <div className="flex items-center gap-3">
                                   <div className="bg-teal-50 text-teal-700 font-bold w-10 h-10 rounded-lg flex items-center justify-center text-sm border border-teal-100">
                                     #{token.tokenNumber}
@@ -563,6 +592,14 @@ export function LiveQueueDisplay() {
                                     <div className="text-xs text-slate-500">{token.appointmentTime || `${i * (queue.avgServiceDuration || 15)} min wait`}</div>
                                   </div>
                                 </div>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleCancelToken(token.id, token.tokenNumber)}
+                                  className="text-red-500 hover:text-red-700 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-opacity h-8 px-2"
+                                >
+                                  Remove
+                                </Button>
                               </div>
                             )) : (
                               <div className="text-center py-4 text-sm text-slate-500 bg-white rounded-lg border border-slate-100">

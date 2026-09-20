@@ -111,21 +111,12 @@ export default function StartPage() {
     case 'hello':
       return <PersonalizedHello name={userName} onContinue={() => setStep('auth-landing')} />;
     case 'auth-landing':
-      return (
-        <AuthLanding
-          onSignUp={() => handleRoleSelection('patient', 'sign-up')}
-          onSignIn={() => handleRoleSelection('patient', 'sign-in')}
-          onGoogleSignIn={() => { localStorage.setItem('selectedRole', 'patient'); }}
-          onAdminClick={() => setStep('admin-auth-landing')}
-        />
-      );
     case 'admin-auth-landing':
       return (
         <AdminAuthLanding
           onSignIn={() => { setAuthError(''); handleRoleSelection('admin', 'sign-in'); }}
           onSignUp={() => { setAuthError(''); handleRoleSelection('admin', 'sign-up'); }}
           onGoogleSignIn={() => { setAuthError(''); localStorage.setItem('selectedRole', 'admin'); }}
-          onBack={() => { setAuthError(''); setStep('auth-landing'); }}
           error={authError}
         />
       );
@@ -341,65 +332,10 @@ function PersonalizedHello({ name, onContinue }: { name: string; onContinue: () 
   );
 }
 
-function AuthLanding({ onSignUp, onSignIn, onGoogleSignIn, onAdminClick }: { onSignUp: () => void; onSignIn: () => void; onGoogleSignIn: () => void; onAdminClick: () => void }) {
+function AdminAuthLanding({ onSignIn, onSignUp, onGoogleSignIn, error }: { onSignIn: () => void; onSignUp: () => void; onGoogleSignIn: () => void; error?: string }) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
-        <Card className="rounded-3xl shadow-xl border-none">
-          <CardHeader className="text-center space-y-2 mb-4">
-            <div className="w-16 h-16 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-              <Heart className="w-8 h-8 text-white" />
-            </div>
-            <CardTitle className="text-2xl font-bold text-gray-900">Join ClinicQ</CardTitle>
-            <CardDescription className="text-gray-500">How would you like to continue?</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Button onClick={onSignUp} className="w-full h-14 text-lg bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white rounded-xl shadow-md">
-              Create an Account
-            </Button>
-            <Button onClick={onSignIn} variant="outline" className="w-full h-14 text-lg rounded-xl border-2 text-gray-700 hover:bg-gray-50">
-              Sign In
-            </Button>
-
-            <div className="relative py-4">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t border-gray-200"></span>
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-white px-2 text-gray-500">Or continue with</span>
-              </div>
-            </div>
-
-            <GoogleAuthButton onClick={onGoogleSignIn} />
-
-            <div className="mt-8 text-center pt-4">
-              <Button
-                variant="link"
-                onClick={onAdminClick}
-                className="text-sm text-teal-600 hover:text-teal-700 font-medium hover:underline px-0"
-              >
-                I'm an Admin / Receptionist →
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </motion.div>
-    </div>
-  );
-}
-
-function AdminAuthLanding({ onSignIn, onSignUp, onGoogleSignIn, onBack, error }: { onSignIn: () => void; onSignUp: () => void; onGoogleSignIn: () => void; onBack: () => void; error?: string }) {
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
-        <Button
-          variant="ghost"
-          onClick={onBack}
-          className="mb-4 flex items-center text-gray-500 hover:text-gray-900 transition-colors"
-        >
-          <ArrowLeft className="w-5 h-5 mr-2" />
-          Back
-        </Button>
 
         {error && (
           <motion.div
@@ -413,14 +349,14 @@ function AdminAuthLanding({ onSignIn, onSignUp, onGoogleSignIn, onBack, error }:
 
         <Card className="rounded-3xl shadow-xl border-none">
           <CardHeader className="text-center space-y-2 mb-4">
-            <div className="w-16 h-16 bg-gradient-to-br from-slate-700 to-slate-900 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
+            <div className="w-16 h-16 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
               <Shield className="w-8 h-8 text-white" />
             </div>
             <CardTitle className="text-2xl font-bold text-gray-900">Admin / Receptionist</CardTitle>
             <CardDescription className="text-gray-500">Sign in to manage your clinic</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <Button onClick={onSignIn} className="w-full h-14 text-lg bg-gradient-to-r from-slate-700 to-slate-900 hover:from-slate-800 hover:to-black text-white rounded-xl shadow-md">
+            <Button onClick={onSignIn} className="w-full h-14 text-lg bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white rounded-xl shadow-md">
               Sign In
             </Button>
             <Button onClick={onSignUp} variant="outline" className="w-full h-14 text-lg rounded-xl border-2 text-gray-700 hover:bg-gray-50">
@@ -437,16 +373,6 @@ function AdminAuthLanding({ onSignIn, onSignUp, onGoogleSignIn, onBack, error }:
             </div>
 
             <GoogleAuthButton onClick={onGoogleSignIn} />
-
-            <div className="mt-6 text-center pt-2">
-              <Button
-                variant="link"
-                onClick={onBack}
-                className="text-sm text-gray-500 hover:text-gray-700 font-medium hover:underline px-0"
-              >
-                ← I&apos;m a patient
-              </Button>
-            </div>
           </CardContent>
         </Card>
       </motion.div>

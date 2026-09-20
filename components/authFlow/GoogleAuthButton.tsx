@@ -28,6 +28,9 @@ export default function GoogleAuthButton({ label = "Continue with Google", class
         options: {
           // Adjust this URL to wherever you want users to land after auth
           redirectTo: `${window.location.origin}/auth/callback?next=/auth-callback`,
+          queryParams: {
+            prompt: 'select_account',
+          },
         }
       });
 

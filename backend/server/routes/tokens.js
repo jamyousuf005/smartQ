@@ -54,6 +54,19 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     const startOfDay = `${today}T00:00:00.000Z`;
     const endOfDay = `${today}T23:59:59.999Z`;
 
+    const { count: existingTokensCount } = await queryClient
+      .from('tokens')
+      .select('id', { count: 'exact', head: true })
+      .eq('doctor_id', doctorId)
+      .gte('created_at', startOfDay)
+      .lte('created_at', endOfDay);
+
+    const tokenNumber = (existingTokensCount || 0) + 1;
+
+    if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
+      return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
+    }
+
     // Check if there are any active or pending tokens (in_progress or waiting) for this doctor today
     const { count: activeOrPendingCount } = await queryClient
       .from('tokens')
@@ -542,6 +555,16 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
     io.to(`token:${tokenId}`).emit('token:updated', { id: updatedToken.id, status: updatedToken.status });
     io.to(`doctor:${token.doctor_id}`).emit('ETA_UPDATED', { doctorId: token.doctor_id, clinicId: token.clinic_id });
     io.to(`clinic:${token.clinic_id}`).emit('ETA_UPDATED', { doctorId: token.doctor_id, clinicId: token.clinic_id });
+
+    const today = new Date(token.created_at).toISOString().split('T')[0];
+    if (redisClient && redisClient.status === 'ready') {
+      const keysToDelete = [
+        `tokens:doctor:${token.doctor_id}:${today}`,
+        `tokens:clinic:${token.clinic_id}:${today}`,
+        `stats:clinic:${token.clinic_id}:${today}`
+      ];
+      await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
+    }
 
     res.json({
       success: true,
