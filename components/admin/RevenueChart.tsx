@@ -47,14 +47,11 @@ export function RevenueChart({
   const [timeRange, setTimeRange] = React.useState("30d")
 
   const filteredData = React.useMemo(() => {
-    if (!data) return [];
-    
-    // Sort data chronologically first
-    const sortedData = [...data].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    
-    if (sortedData.length === 0) return [];
+    if (!data || data.length === 0) return [];
     
     const referenceDate = new Date(); // Use today as reference
+    referenceDate.setHours(0, 0, 0, 0); // Normalize to midnight
+    
     let daysToSubtract = 30;
     if (timeRange === "90d") {
       daysToSubtract = 90;
@@ -65,10 +62,31 @@ export function RevenueChart({
     const startDate = new Date(referenceDate);
     startDate.setDate(startDate.getDate() - daysToSubtract);
     
-    return sortedData.filter((item) => {
-      const date = new Date(item.date);
-      return date >= startDate;
+    // Create a map of existing data with local date parsing
+    const dataMap = new Map();
+    data.forEach(item => {
+      if (!item.date) return;
+      // Parse YYYY-MM-DD locally to avoid timezone shifts
+      const [year, month, day] = item.date.split("-").map(Number);
+      if (year && month && day) {
+         const localDate = new Date(year, month - 1, day);
+         localDate.setHours(0, 0, 0, 0);
+         dataMap.set(localDate.getTime(), Number(item.revenue) || 0);
+      }
     });
+
+    // Generate continuous array of dates
+    const continuousData = [];
+    for (let d = new Date(startDate); d <= referenceDate; d.setDate(d.getDate() + 1)) {
+      const timestamp = d.getTime();
+      continuousData.push({
+        date: new Date(timestamp).getTime(), // Use timestamp for recharts categorical axis sorting
+        originalDate: new Date(timestamp),   // Keep original Date for formatter
+        revenue: dataMap.get(timestamp) || 0
+      });
+    }
+
+    return continuousData;
   }, [data, timeRange]);
 
   const displayedTotal = React.useMemo(() => {
@@ -152,7 +170,7 @@ export function RevenueChart({
                 minTickGap={32}
                 tick={{ fontSize: 12, fill: '#64748b' }}
                 tickFormatter={(value) => {
-                  const date = new Date(value)
+                  const date = new Date(Number(value));
                   return date.toLocaleDateString("en-US", {
                     month: "short",
                     day: "numeric",
@@ -164,7 +182,7 @@ export function RevenueChart({
                 content={
                   <ChartTooltipContent
                     labelFormatter={(value: any) => {
-                      return new Date(value).toLocaleDateString("en-US", {
+                      return new Date(Number(value)).toLocaleDateString("en-US", {
                         month: "short",
                         day: "numeric",
                         year: "numeric"
@@ -177,7 +195,7 @@ export function RevenueChart({
               />
               <Area
                 dataKey="revenue"
-                type="natural"
+                type="monotoneX"
                 fill="url(#fillRevenue)"
                 stroke="var(--color-revenue)"
                 strokeWidth={3}

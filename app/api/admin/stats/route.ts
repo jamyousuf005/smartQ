@@ -7,8 +7,8 @@ import { setCache } from '@/lib/cache-helper';
  * @swagger
  * /api/admin/stats:
  *   get:
- *     summary: Retrieve dashboard & queue analytics (Admin Dashboard)
- *     description: Fetch real database metrics for a registered clinic or all registered clinics. Parallelized queries for maximum speed.
+ *     summary: Retrieve dashboard & queue analytics (Admin Dashboard) [Updated 2026-09-26 11:44 PM]
+ *     description: Fetch real database metrics for a registered clinic or all registered clinics. Parallelized queries for maximum speed. [Updated 2026-09-26 11:44 PM - Response now includes full 'queues' array to synchronize paused states across clients]
  *     tags:
  *       - Admin / Receptionist APIs
  *     parameters:
@@ -102,7 +102,7 @@ export async function GET(request: Request) {
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
     const startOfNinetyDays = ninetyDaysAgo.toISOString().split('T')[0] + 'T00:00:00.000Z';
 
-    const [clinicRes, doctorsRes, dailyTokenRes, servedRes, monthlyTokenRes, revenueTokensRes, waitingRes, skippedRes, cancelledRes] = await Promise.all([
+    const [clinicRes, doctorsRes, dailyTokenRes, servedRes, monthlyTokenRes, revenueTokensRes, waitingRes, skippedRes, cancelledRes, queuesRes] = await Promise.all([
       queryClient.from('clinics').select('id, clinic_name').eq('id', targetClinicId).single(),
       queryClient.from('doctors').select('*').eq('clinic_id', targetClinicId),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfDay),
@@ -112,6 +112,7 @@ export async function GET(request: Request) {
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'waiting').gte('created_at', startOfDay),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'skipped').gte('created_at', startOfDay),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'cancelled').gte('created_at', startOfDay),
+      queryClient.from('queues').select('*').eq('clinic_id', targetClinicId).eq('date', today),
     ]);
 
     if (clinicRes.error || !clinicRes.data) {
@@ -193,6 +194,7 @@ export async function GET(request: Request) {
       revenueTrend,
       avgWaitingTimeMinutes,
       doctorStats,
+      queues: queuesRes.data || [],
     };
 
     // Try to cache in background

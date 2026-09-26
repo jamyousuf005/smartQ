@@ -2,8 +2,8 @@
  * @swagger
  * /api/admin/queue/control:
  *   patch:
- *     summary: Live Queue Control Operations (Admin Web Dashboard) [EXPRESS NODE]
- *     description: Receptionist queue management operations (next-patient, skip-patient, pause-queue, resume-queue, start-queue). Automatically advances active patient token, recalculates ETAs, and broadcasts Socket.io events (QUEUE_STARTED, QUEUE_PAUSED, QUEUE_RESUMED, TOKEN_SKIPPED, TOKEN_COMPLETED, TOKEN_CALLED, QUEUE_COMPLETED). Make sure to call this on the Express server base URL.
+ *     summary: Live Queue Control Operations (Admin Web Dashboard) [EXPRESS NODE] [Updated 2026-09-26 11:44 PM]
+ *     description: Receptionist queue management operations (next-patient, skip-patient, pause-queue, resume-queue, start-queue). Automatically advances active patient token, recalculates ETAs, and broadcasts Socket.io events. Make sure to call this on the Express server base URL. [Updated 2026-09-26 11:44 PM - 'resume-queue' now automatically calculates pause duration and shifts 'estimated_time' for all waiting tokens to prevent overlaps]
  *     tags:
  *       - Admin / Receptionist APIs
  *     security:
@@ -187,8 +187,8 @@
  *
  * /api/admin/doctors/{id}/availability:
  *   patch:
- *     summary: Toggle Doctor Availability Status (Admin Dashboard) [EXPRESS NODE]
- *     description: Receptionist temporarily toggles doctor available / unavailable status during operating hours. Emits real-time Socket.io events (DOCTOR_AVAILABLE, DOCTOR_UNAVAILABLE).
+ *     summary: Toggle Doctor Availability Status (Admin Dashboard) [EXPRESS NODE] [Updated 2026-09-26 11:44 PM]
+ *     description: Receptionist temporarily toggles doctor available / unavailable status during operating hours. Emits real-time Socket.io events. [Updated 2026-09-26 11:44 PM - Now automatically invalidates the Redis doctor cache for the clinic upon update]
  *     tags:
  *       - Admin / Receptionist APIs
  *     security:

@@ -8,8 +8,8 @@ import redis from '@/lib/redis';
  * @swagger
  * /api/admin/doctors:
  *   get:
- *     summary: Retrieve clinic doctors (Admin Dashboard)
- *     description: Fetch all doctors belonging to the authenticated receptionist's clinic.
+ *     summary: Retrieve clinic doctors (Admin Dashboard) [Updated 2026-09-26 11:44 PM]
+ *     description: Fetch all doctors belonging to the authenticated receptionist's clinic. [Updated 2026-09-26 11:44 PM - Response now correctly includes the 'is_available' boolean field in the mapped data]
  *     tags:
  *       - Admin / Receptionist APIs
  *     responses:
@@ -115,6 +115,7 @@ export async function GET() {
       maxTokensPerDay: doc.max_tokens_per_day,
       rating: doc.rating || 0,
       image: doc.image || '',
+      is_available: doc.is_available,
       createdAt: doc.created_at,
       updatedAt: doc.updated_at,
     }));

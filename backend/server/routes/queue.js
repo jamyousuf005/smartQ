@@ -56,7 +56,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     // 2. Fetch or create active Queue row for doctor today
     let { data: queue } = await queryClient
       .from('queues')
-      .select('id, is_paused, is_active')
+      .select('id, is_paused, is_active, updated_at')
       .eq('doctor_id', doctorId)
       .eq('date', today)
       .single();
@@ -85,6 +85,33 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     }
 
     if (action === 'resume-queue') {
+      if (queue.is_paused && queue.updated_at) {
+        const pauseTime = new Date(queue.updated_at).getTime();
+        const resumeTime = new Date().getTime();
+        const diffMs = resumeTime - pauseTime;
+
+        if (diffMs > 0) {
+          const { data: activeTokens } = await queryClient
+            .from('tokens')
+            .select('id, estimated_time')
+            .eq('doctor_id', doctorId)
+            .in('status', ['waiting', 'in_progress'])
+            .gte('created_at', startOfDay)
+            .lte('created_at', endOfDay);
+
+          if (activeTokens && activeTokens.length > 0) {
+            for (const token of activeTokens) {
+              if (token.estimated_time) {
+                const newEstimatedTime = new Date(new Date(token.estimated_time).getTime() + diffMs).toISOString();
+                await queryClient
+                  .from('tokens')
+                  .update({ estimated_time: newEstimatedTime })
+                  .eq('id', token.id);
+              }
+            }
+          }
+        }
+      }
       await queryClient.from('queues').update({ is_paused: false, updated_at: new Date().toISOString() }).eq('id', queue.id);
       message = `Queue for ${doctor.name} has been RESUMED`;
     }

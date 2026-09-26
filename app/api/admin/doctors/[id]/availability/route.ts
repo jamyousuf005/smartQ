@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { createClient } from '@/lib/supabase/server';
+import redis from '@/lib/redis';
 
 export async function PATCH(
   request: Request,
@@ -35,6 +36,21 @@ export async function PATCH(
     if (doctorError) {
       console.error('Error updating doctor availability:', doctorError);
       return NextResponse.json({ success: false, error: 'Failed to update doctor availability' }, { status: 500 });
+    }
+
+    // 2.5 Invalidate the Redis cache for this clinic's doctors
+    const { data: doctor } = await adminSupabase
+      .from('doctors')
+      .select('clinic_id')
+      .eq('id', id)
+      .single();
+
+    if (doctor && doctor.clinic_id && redis) {
+      try {
+        await redis.del(`doctors:clinic:${doctor.clinic_id}`);
+      } catch (redisErr) {
+        console.error('Failed to clear redis cache:', redisErr);
+      }
     }
 
     // 3. Pause or Resume the Queue accordingly

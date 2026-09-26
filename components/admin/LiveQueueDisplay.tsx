@@ -87,9 +87,17 @@ export function LiveQueueDisplay() {
         setDoctors(doctorsJson.data);
       }
 
-      
       if (statsJson.success && statsJson.data) {
         setStats(statsJson.data);
+        if (statsJson.data.queues) {
+          const pausedSet = new Set<string>();
+          statsJson.data.queues.forEach((q: any) => {
+            if (q.is_paused) {
+              pausedSet.add(q.doctor_id);
+            }
+          });
+          setPausedDoctors(pausedSet);
+        }
       }
 
       if (tokensJson.success && Array.isArray(tokensJson.data)) {
