@@ -34,6 +34,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           info: "!bg-gradient-to-br !from-blue-500 !to-indigo-600 !text-white !border-0 !shadow-lg !shadow-blue-500/25",
         },
       }}
+      //
       {...props}
     />
   )
