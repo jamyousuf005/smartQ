@@ -323,7 +323,7 @@ export function LiveQueueDisplay() {
 
   const doctorQueues: LiveDoctorQueueCard[] = doctors.map(doc => {
     const docTokens = liveTokens.filter(t => t.doctorId === doc.id);
-    const activeT = docTokens.find(t => t.status === 'in_progress' || t.status === 'In Progress') || docTokens.find(t => t.status === 'waiting');
+    const activeT = docTokens.find(t => t.status === 'in_progress' || t.status === 'In Progress');
     const waitingTokens = docTokens.filter(t => 
       (t.status === 'waiting' || t.status === 'Pending' || t.status === 'Checked-In') &&
       (!activeT || t.id !== activeT.id)

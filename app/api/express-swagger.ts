@@ -33,6 +33,34 @@
  *     responses:
  *       200:
  *         description: Queue control operation executed successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     doctorId:
+ *                       type: string
+ *                     doctorName:
+ *                       type: string
+ *                     clinicId:
+ *                       type: string
+ *                     actionExecuted:
+ *                       type: string
+ *                     message:
+ *                       type: string
+ *                     currentTokenNumber:
+ *                       type: integer
+ *                     currentTokenPatientName:
+ *                       type: string
+ *                     tokensRemaining:
+ *                       type: integer
+ *                     updatedToken:
+ *                       type: object
  *
  * /api/patient/queue/live/{doctorId}:
  *   get:
@@ -51,6 +79,65 @@
  *     responses:
  *       200:
  *         description: Live queue snapshot retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     doctorId:
+ *                       type: string
+ *                     doctorName:
+ *                       type: string
+ *                     specialization:
+ *                       type: string
+ *                     doctorImage:
+ *                       type: string
+ *                     clinicId:
+ *                       type: string
+ *                     isAvailable:
+ *                       type: boolean
+ *                     isQueueActive:
+ *                       type: boolean
+ *                     isQueuePaused:
+ *                       type: boolean
+ *                     currentTokenNumber:
+ *                       type: integer
+ *                     currentTokenPatientName:
+ *                       type: string
+ *                     activeTokenId:
+ *                       type: string
+ *                     totalTokensToday:
+ *                       type: integer
+ *                     totalWaiting:
+ *                       type: integer
+ *                     totalServed:
+ *                       type: integer
+ *                     tokens:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           tokenNumber:
+ *                             type: integer
+ *                           patientName:
+ *                             type: string
+ *                           status:
+ *                             type: string
+ *                           estimatedTime:
+ *                             type: string
+ *                             format: date-time
+ *                           tokenType:
+ *                             type: string
+ *                           createdAt:
+ *                             type: string
+ *                             format: date-time
  *
  * /api/admin/tokens/walk-in:
  *   post:
@@ -86,6 +173,46 @@
  *     responses:
  *       201:
  *         description: Walk-in token issued successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 message:
+ *                   type: string
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                     tokenNumber:
+ *                       type: integer
+ *                     clinicId:
+ *                       type: string
+ *                     doctorId:
+ *                       type: string
+ *                     patientName:
+ *                       type: string
+ *                     patientPhone:
+ *                       type: string
+ *                     status:
+ *                       type: string
+ *                     estimatedTime:
+ *                       type: string
+ *                       format: date-time
+ *                     tokensAhead:
+ *                       type: integer
+ *                     estimatedWaitMinutes:
+ *                       type: integer
+ *                     tokenType:
+ *                       type: string
+ *                     isWalkIn:
+ *                       type: boolean
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
  *
  * /api/patient/tokens:
  *   post:
@@ -116,6 +243,48 @@
  *     responses:
  *       201:
  *         description: Token booked successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 message:
+ *                   type: string
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                     tokenNumber:
+ *                       type: integer
+ *                     clinicId:
+ *                       type: string
+ *                     doctorId:
+ *                       type: string
+ *                     patientId:
+ *                       type: string
+ *                     patientName:
+ *                       type: string
+ *                     patientPhone:
+ *                       type: string
+ *                     tokenType:
+ *                       type: string
+ *                     isWalkIn:
+ *                       type: boolean
+ *                     status:
+ *                       type: string
+ *                     estimatedTime:
+ *                       type: string
+ *                       format: date-time
+ *                     tokensAhead:
+ *                       type: integer
+ *                     estimatedWaitMinutes:
+ *                       type: integer
+ *                     createdAt:
+ *                       type: string
+ *                       format: date-time
  *   get:
  *     summary: Retrieve Doctor, Clinic, or Patient Tokens List (Patient App) [EXPRESS NODE]
  *     description: Retrieve today's tokens. Specify doctorId to view all tokens for a doctor for live queue tracking, clinicId for all clinic tokens, or userId for patient's own tokens.
@@ -145,6 +314,29 @@
  *     responses:
  *       200:
  *         description: Tokens retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 count:
+ *                   type: integer
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                       tokenNumber:
+ *                         type: integer
+ *                       status:
+ *                         type: string
+ *                       estimatedTime:
+ *                         type: string
+ *                         format: date-time
  *
  * /api/patient/tokens/{id}:
  *   get:
@@ -165,6 +357,34 @@
  *     responses:
  *       200:
  *         description: Live token tracking details retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     token:
+ *                       type: object
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                         tokenNumber:
+ *                           type: integer
+ *                         status:
+ *                           type: string
+ *                         estimatedTime:
+ *                           type: string
+ *                           format: date-time
+ *                     tokensAhead:
+ *                       type: integer
+ *                     estimatedWaitMinutes:
+ *                       type: integer
+ *                     currentServingTokenNumber:
+ *                       type: integer
  *
  * /api/patient/tokens/{id}/cancel:
  *   patch:
@@ -184,6 +404,15 @@
  *     responses:
  *       200:
  *         description: Token cancelled successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 message:
+ *                   type: string
  *
  * /api/admin/doctors/{id}/availability:
  *   patch:

@@ -67,17 +67,8 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
     }
 
-    // Check if there are any active or pending tokens (in_progress or waiting) for this doctor today
-    const { count: activeOrPendingCount } = await queryClient
-      .from('tokens')
-      .select('id', { count: 'exact', head: true })
-      .eq('doctor_id', doctorId)
-      .in('status', ['waiting', 'in_progress'])
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay);
-
-    const shouldAutoServe = (activeOrPendingCount || 0) === 0;
-    const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
+    const initialStatus = 'waiting';
+    const shouldAutoServe = false;
 
     const { count: waitingAheadCount } = await queryClient
       .from('tokens')
@@ -88,7 +79,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       .lte('created_at', endOfDay);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const tokensAhead = shouldAutoServe ? 0 : (waitingAheadCount || 0);
+    const tokensAhead = waitingAheadCount || 0;
     const estimatedWaitMinutes = tokensAhead * avgDurationMins;
     const estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
@@ -117,15 +108,9 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
         doctor_id: doctorId,
         is_active: true,
         is_paused: false,
-        current_token_id: shouldAutoServe ? token.id : null,
+        current_token_id: null,
         date: today,
       }]);
-    } else if (shouldAutoServe) {
-      await queryClient.from('queues').update({
-        current_token_id: token.id,
-        is_active: true,
-        is_paused: false,
-      }).eq('id', existingQueue.id);
     }
 
     const responsePayload = {
@@ -237,17 +222,8 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
     }
 
-    // Check if there are any active or pending tokens (in_progress or waiting) for this doctor today
-    const { count: activeOrPendingCount } = await queryClient
-      .from('tokens')
-      .select('id', { count: 'exact', head: true })
-      .eq('doctor_id', doctorId)
-      .in('status', ['waiting', 'in_progress'])
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay);
-
-    const shouldAutoServe = (activeOrPendingCount || 0) === 0;
-    const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
+    const initialStatus = 'waiting';
+    const shouldAutoServe = false;
 
     const { count: waitingAheadCount } = await queryClient
       .from('tokens')
@@ -258,7 +234,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .lte('created_at', endOfDay);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const tokensAhead = shouldAutoServe ? 0 : (waitingAheadCount || 0);
+    const tokensAhead = waitingAheadCount || 0;
     const estimatedWaitMinutes = tokensAhead * avgDurationMins;
     const estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
@@ -285,15 +261,9 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
         doctor_id: doctorId,
         is_active: true,
         is_paused: false,
-        current_token_id: shouldAutoServe ? token.id : null,
+        current_token_id: null,
         date: today,
       }]);
-    } else if (shouldAutoServe) {
-      await queryClient.from('queues').update({
-        current_token_id: token.id,
-        is_active: true,
-        is_paused: false,
-      }).eq('id', existingQueue.id);
     }
 
     const responsePayload = {

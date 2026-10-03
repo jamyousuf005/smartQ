@@ -27,6 +27,31 @@ export async function PATCH(
     // or just let the receptionist's session handle it. But Admin Client is safer for complex cross-table updates.
     const adminSupabase = createAdminClient();
 
+    // Fetch doctor to verify start time
+    const { data: doctorInfo } = await adminSupabase
+      .from('doctors')
+      .select('start_time, clinic_id')
+      .eq('id', id)
+      .single();
+      
+    if (!doctorInfo) {
+      return NextResponse.json({ success: false, error: 'Doctor not found' }, { status: 404 });
+    }
+
+    if (doctorInfo.start_time) {
+      const now = new Date();
+      const currentHours = now.getHours();
+      const currentMinutes = now.getMinutes();
+      const [startHours, startMinutes] = doctorInfo.start_time.split(':').map(Number);
+      
+      if (currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes)) {
+        return NextResponse.json(
+          { success: false, error: `Cannot change availability (start/pause queue) before doctor's start time (${doctorInfo.start_time})` },
+          { status: 400 }
+        );
+      }
+    }
+
     // 2. Update the doctor's availability
     const { error: doctorError } = await adminSupabase
       .from('doctors')
@@ -39,15 +64,9 @@ export async function PATCH(
     }
 
     // 2.5 Invalidate the Redis cache for this clinic's doctors
-    const { data: doctor } = await adminSupabase
-      .from('doctors')
-      .select('clinic_id')
-      .eq('id', id)
-      .single();
-
-    if (doctor && doctor.clinic_id && redis) {
+    if (doctorInfo.clinic_id && redis) {
       try {
-        await redis.del(`doctors:clinic:${doctor.clinic_id}`);
+        await redis.del(`doctors:clinic:${doctorInfo.clinic_id}`);
       } catch (redisErr) {
         console.error('Failed to clear redis cache:', redisErr);
       }

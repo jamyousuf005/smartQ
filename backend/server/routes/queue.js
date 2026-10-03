@@ -43,7 +43,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     // 1. Fetch Doctor details
     const { data: doctor } = await queryClient
       .from('doctors')
-      .select('id, name, clinic_id')
+      .select('id, name, clinic_id, start_time, is_available')
       .eq('id', doctorId)
       .single();
 
@@ -74,6 +74,35 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
         .select()
         .single();
       queue = newQueue;
+    }
+
+    if (doctor.is_available === false) {
+      return res.status(400).json({ 
+        success: false, 
+        error: `Queue controls are disabled because the doctor is currently marked as unavailable. Please make the doctor available in the Doctors section first.` 
+      });
+    }
+
+    const restrictedActions = ['start-queue', 'pause-queue', 'next-patient', 'skip-patient'];
+    if (restrictedActions.includes(action) && doctor.start_time) {
+      const now = new Date();
+      const currentHours = now.getHours();
+      const currentMinutes = now.getMinutes();
+      const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
+
+      if (currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes)) {
+        return res.status(400).json({ 
+          success: false, 
+          error: `Cannot perform '${action}' before doctor's start time (${doctor.start_time})` 
+        });
+      }
+    }
+
+    if (['next-patient', 'skip-patient'].includes(action) && queue.is_paused) {
+      return res.status(400).json({ 
+        success: false, 
+        error: `Cannot serve patients because the queue is currently paused (doctor is unavailable).` 
+      });
     }
 
     let message = '';

@@ -208,6 +208,15 @@ export async function POST(request: Request) {
       );
     }
 
+    if (redis) {
+      try {
+        const cacheKey = `doctors:clinic:${profile.clinic_id}`;
+        await redis.del(cacheKey);
+      } catch (err) {
+        console.error('Redis delete error:', err);
+      }
+    }
+
     return NextResponse.json(
       {
         success: true,

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import redis from '@/lib/redis';
 
 /**
  * @swagger
@@ -207,6 +208,15 @@ export async function PATCH(
       );
     }
 
+    if (redis && updatedDoctor?.clinic_id) {
+      try {
+        const cacheKey = `doctors:clinic:${updatedDoctor.clinic_id}`;
+        await redis.del(cacheKey);
+      } catch (err) {
+        console.error('Redis delete error:', err);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       data: {
@@ -245,6 +255,12 @@ export async function DELETE(
     const { id } = await params;
     const supabase = await createClient();
 
+    const { data: existingDoc } = await supabase
+      .from('doctors')
+      .select('clinic_id')
+      .eq('id', id)
+      .single();
+
     const { error: deleteError } = await supabase
       .from('doctors')
       .delete()
@@ -256,6 +272,15 @@ export async function DELETE(
         { success: false, error: deleteError.message },
         { status: 500 }
       );
+    }
+
+    if (redis && existingDoc?.clinic_id) {
+      try {
+        const cacheKey = `doctors:clinic:${existingDoc.clinic_id}`;
+        await redis.del(cacheKey);
+      } catch (err) {
+        console.error('Redis delete error:', err);
+      }
     }
 
     return NextResponse.json({
