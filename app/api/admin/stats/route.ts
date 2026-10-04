@@ -43,6 +43,9 @@ import { setCache } from '@/lib/cache-helper';
 
 export async function GET(request: Request) {
   try {
+    const { searchParams } = new URL(request.url);
+    const urlDate = searchParams.get('date');
+
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
@@ -80,7 +83,8 @@ export async function GET(request: Request) {
     const queryClient = createAdminClient();
 
     const today = new Date().toISOString().split('T')[0];
-    const cacheKey = `stats:clinic:${targetClinicId}:${today}`;
+    const targetDate = urlDate || today;
+    const cacheKey = `stats:clinic:${targetClinicId}:${targetDate}`;
 
     if (redis) {
       try {
@@ -102,17 +106,13 @@ export async function GET(request: Request) {
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
     const startOfNinetyDays = ninetyDaysAgo.toISOString().split('T')[0] + 'T00:00:00.000Z';
 
-    const [clinicRes, doctorsRes, dailyTokenRes, servedRes, monthlyTokenRes, revenueTokensRes, waitingRes, skippedRes, cancelledRes, queuesRes] = await Promise.all([
+    const [clinicRes, doctorsRes, dailyTokensRes, monthlyTokenRes, revenueTokensRes, queuesRes] = await Promise.all([
       queryClient.from('clinics').select('id, clinic_name').eq('id', targetClinicId).single(),
       queryClient.from('doctors').select('*').eq('clinic_id', targetClinicId),
-      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfDay),
-      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'completed').gte('created_at', startOfDay),
+      queryClient.from('tokens').select('id, status').eq('clinic_id', targetClinicId).eq('appointment_date', targetDate),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfMonth),
       queryClient.from('tokens').select('created_at, doctors(consultation_fee)').eq('clinic_id', targetClinicId).eq('status', 'completed').gte('created_at', startOfNinetyDays),
-      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'waiting').gte('created_at', startOfDay),
-      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'skipped').gte('created_at', startOfDay),
-      queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).eq('status', 'cancelled').gte('created_at', startOfDay),
-      queryClient.from('queues').select('*').eq('clinic_id', targetClinicId).eq('date', today),
+      queryClient.from('queues').select('*').eq('clinic_id', targetClinicId).eq('date', targetDate),
     ]);
 
     if (clinicRes.error || !clinicRes.data) {
@@ -129,12 +129,14 @@ export async function GET(request: Request) {
     const totalAvgDuration = doctorList.reduce((acc, doc) => acc + (Number(doc.avg_service_duration) || 0), 0);
     const avgWaitingTimeMinutes = totalActiveDoctors > 0 ? Math.round(totalAvgDuration / totalActiveDoctors) : 0;
 
-    const dailyTokenCount = dailyTokenRes.count || 0;
-    const patientsServedToday = servedRes.count || 0;
+    const dailyTokens = dailyTokensRes.data || [];
+    const dailyTokenCount = dailyTokens.length;
+    const patientsServedToday = dailyTokens.filter(t => t.status === 'completed').length;
+    const patientsWaitingToday = dailyTokens.filter(t => t.status === 'waiting' || t.status === 'in_progress').length;
+    const patientsSkippedToday = dailyTokens.filter(t => t.status === 'skipped').length;
+    const patientsCancelledToday = dailyTokens.filter(t => t.status === 'cancelled').length;
+    
     const monthlyTokenCount = monthlyTokenRes.count || 0;
-    const patientsWaitingToday = waitingRes.count || 0;
-    const patientsSkippedToday = skippedRes.count || 0;
-    const patientsCancelledToday = cancelledRes.count || 0;
     
     const revenueTokens = revenueTokensRes.data || [];
     

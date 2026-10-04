@@ -36,12 +36,12 @@ if (process.env.REDIS_URL) {
     keepAlive: 10000,
     maxRetriesPerRequest: null,
     retryStrategy(times) {
-      if (times > 5) {
-        console.warn('⚠️ Socket.io Redis Adapter: Reconnect limit reached (5 attempts). Running in memory mode.');
-        return null; // Stop retrying after 5 failed attempts
-      }
-      // Exponential backoff for reconnects (max 2 seconds) to prevent DNS spam
-      return Math.min(times * 200, 2000);
+      // Best Practice: Never return null (give up), because giving up causes ioredis 
+      // to throw fatal "Connection is closed" errors on all io.emit() calls.
+      // Instead, retry indefinitely but cap the delay at 5 seconds.
+      const delay = Math.min(times * 1000, 5000);
+      console.warn(`⚠️ Redis disconnected. Retrying in ${delay}ms... (Attempt ${times})`);
+      return delay;
     },
     reconnectOnError(err) {
       const targetError = "READONLY";
@@ -147,5 +147,13 @@ if (!process.env.VERCEL) {
     console.log(`🚀 ClinicQ WebSocket & API Server running on port ${PORT}`);
   });
 }
+
+// Global safety net to prevent the entire server from crashing on unhandled Redis/Socket errors
+process.on('uncaughtException', (err) => {
+  console.error('🚨 [Safety Net] Caught Unhandled Exception:', err.message);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('🚨 [Safety Net] Caught Unhandled Rejection:', reason);
+});
 
 export default server;

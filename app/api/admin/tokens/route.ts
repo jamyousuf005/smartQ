@@ -105,8 +105,7 @@ export async function GET(request: Request) {
     let query = queryClient
       .from('tokens')
       .select('*, profiles(name, phone, email), doctors(name, specialization)')
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay)
+      .eq('appointment_date', dateStr)
       .order('token_number', { ascending: true });
 
     if (doctorId) {

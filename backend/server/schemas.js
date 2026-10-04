@@ -5,6 +5,14 @@ export const walkInSchema = z.object({
   patientName: z.string().min(2, { message: "Patient name must be at least 2 characters long" }).max(100),
   patientPhone: z.string().optional(),
   notes: z.string().max(500).optional(),
+  appointmentDate: z.string().optional(),
+});
+
+export const patientBookingSchema = z.object({
+  doctorId: z.string().uuid({ message: "Invalid doctor ID format" }),
+  clinicId: z.string().uuid({ message: "Invalid clinic ID format" }),
+  notes: z.string().max(500).optional(),
+  appointmentDate: z.string().optional(),
 });
 
 export const queueControlSchema = z.object({

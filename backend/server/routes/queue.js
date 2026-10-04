@@ -37,13 +37,11 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     }
 
     const today = new Date().toISOString().split('T')[0];
-    const startOfDay = `${today}T00:00:00.000Z`;
-    const endOfDay = `${today}T23:59:59.999Z`;
 
     // 1. Fetch Doctor details
     const { data: doctor } = await queryClient
       .from('doctors')
-      .select('id, name, clinic_id, start_time, is_available')
+      .select('id, name, clinic_id, start_time, end_time, is_available')
       .eq('id', doctorId)
       .single();
 
@@ -79,29 +77,61 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     if (doctor.is_available === false) {
       return res.status(400).json({ 
         success: false, 
-        error: `Queue controls are disabled because the doctor is currently marked as unavailable. Please make the doctor available in the Doctors section first.` 
+        error: `Doctor is currently unavailable.` 
       });
     }
 
     const restrictedActions = ['start-queue', 'pause-queue', 'next-patient', 'skip-patient'];
-    if (restrictedActions.includes(action) && doctor.start_time) {
+    if (restrictedActions.includes(action)) {
       const now = new Date();
       const currentHours = now.getHours();
       const currentMinutes = now.getMinutes();
-      const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
 
-      if (currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes)) {
-        return res.status(400).json({ 
-          success: false, 
-          error: `Cannot perform '${action}' before doctor's start time (${doctor.start_time})` 
-        });
+      if (doctor.start_time) {
+        const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
+        if (currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes)) {
+          return res.status(400).json({ 
+            success: false, 
+            error: `Shift has not started yet.` 
+          });
+        }
+      }
+
+      if (doctor.end_time) {
+        const [endHours, endMinutes] = doctor.end_time.split(':').map(Number);
+        
+        // Handle overnight shifts (e.g. 10 PM to 2 AM)
+        const isOvernight = doctor.start_time && (
+          parseInt(doctor.start_time.split(':')[0]) > endHours
+        );
+
+        if (!isOvernight) {
+          if (currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes)) {
+            return res.status(400).json({ 
+              success: false, 
+              error: `Shift has already ended.` 
+            });
+          }
+        } else {
+          // Overnight shift logic: if we are before start time AND after end time, block it.
+          const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
+          const isBeforeStart = currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes);
+          const isAfterEnd = currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes);
+          
+          if (isBeforeStart && isAfterEnd) {
+             return res.status(400).json({ 
+              success: false, 
+              error: `Outside of working hours.` 
+            });
+          }
+        }
       }
     }
 
     if (['next-patient', 'skip-patient'].includes(action) && queue.is_paused) {
       return res.status(400).json({ 
         success: false, 
-        error: `Cannot serve patients because the queue is currently paused (doctor is unavailable).` 
+        error: `Queue is currently paused.` 
       });
     }
 
@@ -125,8 +155,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
             .select('id, estimated_time')
             .eq('doctor_id', doctorId)
             .in('status', ['waiting', 'in_progress'])
-            .gte('created_at', startOfDay)
-            .lte('created_at', endOfDay);
+            .eq('appointment_date', today);
 
           if (activeTokens && activeTokens.length > 0) {
             for (const token of activeTokens) {
@@ -158,8 +187,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
           .select('id')
           .eq('doctor_id', doctorId)
           .eq('status', 'waiting')
-          .gte('created_at', startOfDay)
-          .lte('created_at', endOfDay)
+          .eq('appointment_date', today)
           .order('token_number', { ascending: true })
           .limit(1)
           .single();
@@ -186,16 +214,14 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
         .update({ status: 'completed', updated_at: new Date().toISOString() })
         .eq('doctor_id', doctorId)
         .eq('status', 'in_progress')
-        .gte('created_at', startOfDay)
-        .lte('created_at', endOfDay);
+        .eq('appointment_date', today);
 
       const { data: nextToken } = await queryClient
         .from('tokens')
         .select('*, profiles(name, phone)')
         .eq('doctor_id', doctorId)
         .eq('status', 'waiting')
-        .gte('created_at', startOfDay)
-        .lte('created_at', endOfDay)
+        .eq('appointment_date', today)
         .order('token_number', { ascending: true })
         .limit(1)
         .single();

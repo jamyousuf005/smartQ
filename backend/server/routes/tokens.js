@@ -1,13 +1,75 @@
 import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
-import { walkInSchema } from '../schemas.js';
+import { walkInSchema, patientBookingSchema } from '../schemas.js';
 
 export const tokensRouter = express.Router();
 
 const isValidUUID = (str) => {
   if (!str) return false;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str.trim());
+};
+
+const validateBookingDate = (targetDate, doctorWorkingDays, maxAdvanceDays = 15) => {
+  const target = new Date(targetDate);
+  if (isNaN(target.getTime())) return 'Invalid date format.';
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const diffTime = target.getTime() - today.getTime();
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+  // Allow a 1-day buffer for timezone differences between server and client
+  if (diffDays < -1) {
+    return 'Cannot book appointments in the past.';
+  }
+
+  if (diffDays > maxAdvanceDays) {
+    return `Cannot book more than ${maxAdvanceDays} days in advance.`;
+  }
+
+  if (doctorWorkingDays && Array.isArray(doctorWorkingDays) && doctorWorkingDays.length > 0) {
+    // The database stores 3-letter abbreviations: "Sun", "Mon", "Tue"
+    const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const fullDaysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    
+    const dayIndex = target.getUTCDay();
+    const targetDbDayName = dbDaysOfWeek[dayIndex];
+    const targetFullDayName = fullDaysOfWeek[dayIndex];
+    
+    // Convert the entire array to a single lowercase string for robust matching
+    const allWorkingDaysString = JSON.stringify(doctorWorkingDays).toLowerCase();
+    
+    // Check if the 3-letter day abbreviation exists in the DB string
+    if (!allWorkingDaysString.includes(targetDbDayName.toLowerCase())) {
+      return `Doctor does not work on ${targetFullDayName}s.`;
+    }
+  }
+
+  return null; // Valid
+};
+
+const generateAtomicTokenNumber = async (doctorId, targetDate, queryClient) => {
+  if (redisClient && redisClient.status === 'ready') {
+    const counterKey = `token_counter:${doctorId}:${targetDate}`;
+    let tokenNumber = await redisClient.incr(counterKey);
+    
+    if (tokenNumber === 1) {
+      // Sync with DB to be absolutely safe (in case Redis was flushed but DB has data)
+      const { count } = await queryClient.from('tokens').select('id', { count: 'exact', head: true }).eq('doctor_id', doctorId).eq('appointment_date', targetDate);
+      if (count > 0) {
+        tokenNumber = count + 1;
+        await redisClient.set(counterKey, tokenNumber);
+      }
+      await redisClient.expire(counterKey, 48 * 60 * 60); // 48-hour expiry
+    }
+    return tokenNumber;
+  } else {
+    // Fallback if Redis is unavailable (Race conditions possible here)
+    const { count } = await queryClient.from('tokens').select('id', { count: 'exact', head: true }).eq('doctor_id', doctorId).eq('appointment_date', targetDate);
+    return (count || 0) + 1;
+  }
 };
 
 // POST /api/tokens/walk-in
@@ -21,7 +83,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       });
     }
 
-    const { doctorId, patientName, patientPhone, notes } = validation.data;
+    const { doctorId, patientName, patientPhone, notes, appointmentDate } = validation.data;
     const io = req.app.get('io');
     const user = req.user;
 
@@ -34,12 +96,12 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
 
     const { data: profile } = await queryClient.from('profiles').select('clinic_id, role').eq('id', user.id).single();
     if (!profile || profile.role !== 'admin') {
-      return res.status(403).json({ success: false, error: 'Unauthorized: Only clinic administrators can issue walk-in tokens' });
+      return res.status(403).json({ success: false, error: 'Unauthorized.' });
     }
     
     const clinicId = profile.clinic_id;
     if (!clinicId) {
-      return res.status(400).json({ success: false, error: 'Unauthorized: Your profile is not associated with any clinic.' });
+      return res.status(400).json({ success: false, error: 'No clinic assigned.' });
     }
 
     const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*').eq('id', doctorId).single();
@@ -47,21 +109,18 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
 
     // Validate that the admin's clinic matches the doctor's clinic
     if (clinicId && doctor.clinic_id !== clinicId) {
-      return res.status(403).json({ success: false, error: 'Unauthorized: Doctor does not belong to your clinic' });
+      return res.status(403).json({ success: false, error: 'Doctor not in your clinic.' });
     }
 
     const today = new Date().toISOString().split('T')[0];
-    const startOfDay = `${today}T00:00:00.000Z`;
-    const endOfDay = `${today}T23:59:59.999Z`;
+    const targetDate = appointmentDate || today;
 
-    const { count: existingTokensCount } = await queryClient
-      .from('tokens')
-      .select('id', { count: 'exact', head: true })
-      .eq('doctor_id', doctorId)
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay);
+    const dateValidationError = validateBookingDate(targetDate, doctor.working_days);
+    if (dateValidationError) {
+      return res.status(400).json({ success: false, error: dateValidationError });
+    }
 
-    const tokenNumber = (existingTokensCount || 0) + 1;
+    const tokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
 
     if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
       return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
@@ -75,8 +134,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       .select('id', { count: 'exact', head: true })
       .eq('doctor_id', doctorId)
       .eq('status', 'waiting')
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay);
+      .eq('appointment_date', targetDate);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
     const tokensAhead = waitingAheadCount || 0;
@@ -95,13 +153,14 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
         status: initialStatus,
         estimated_time: estimatedTime,
         notes: notes || 'Walk-in Patient',
+        appointment_date: targetDate,
       }])
       .select()
       .single();
 
     if (insertErr || !token) throw insertErr || new Error('Failed to insert walk-in token');
 
-    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', today).maybeSingle();
+    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', targetDate).maybeSingle();
     if (!existingQueue) {
       await queryClient.from('queues').insert([{
         clinic_id: clinicId,
@@ -109,7 +168,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
         is_active: true,
         is_paused: false,
         current_token_id: null,
-        date: today,
+        date: targetDate,
       }]);
     }
 
@@ -127,6 +186,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       tokenType: 'walk_in',
       isWalkIn: true,
       createdAt: token.created_at,
+      appointmentDate: token.appointment_date,
     };
 
     const queueUpdatePayload = {
@@ -176,12 +236,19 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
 // POST /api/tokens
 tokensRouter.post('/', requireAuth, async (req, res) => {
   try {
-    const { doctorId, clinicId, notes } = req.body;
+    const validation = patientBookingSchema.safeParse(req.body);
+    if (!validation.success) {
+      return res.status(400).json({ 
+        success: false, 
+        error: validation.error.errors.map(e => e.message).join(', ') 
+      });
+    }
+
+    const { doctorId, clinicId, notes, appointmentDate } = validation.data;
     const io = req.app.get('io');
     const user = req.user;
     const targetUserId = user?.id;
 
-    if (!doctorId || !clinicId) return res.status(400).json({ success: false, error: 'Missing required fields' });
     if (!targetUserId) return res.status(401).json({ success: false, error: 'Unauthorized: Patient login required' });
 
     const queryClient = createAdminClient();
@@ -192,31 +259,27 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     const { data: patientProfile } = await queryClient.from('profiles').select('name, phone, email').eq('id', targetUserId).single();
 
     const today = new Date().toISOString().split('T')[0];
-    const startOfDay = `${today}T00:00:00.000Z`;
-    const endOfDay = `${today}T23:59:59.999Z`;
+    const targetDate = appointmentDate || today;
+
+    const dateValidationError = validateBookingDate(targetDate, doctor.working_days);
+    if (dateValidationError) {
+      return res.status(400).json({ success: false, error: dateValidationError });
+    }
 
     const { data: activePatientToken } = await queryClient
       .from('tokens')
       .select('id')
       .eq('patient_id', targetUserId)
       .in('status', ['waiting', 'in_progress'])
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay)
+      .eq('appointment_date', targetDate)
       .limit(1)
       .maybeSingle();
 
     if (activePatientToken) {
-      return res.status(400).json({ success: false, error: 'You already have an active token for today. Please wait for your turn or cancel your existing token to book a new one.' });
+      return res.status(400).json({ success: false, error: 'You already have an active token.' });
     }
 
-    const { count: existingTokensCount } = await queryClient
-      .from('tokens')
-      .select('id', { count: 'exact', head: true })
-      .eq('doctor_id', doctorId)
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay);
-
-    const tokenNumber = (existingTokensCount || 0) + 1;
+    const tokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
 
     if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
       return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
@@ -230,8 +293,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .select('id', { count: 'exact', head: true })
       .eq('doctor_id', doctorId)
       .eq('status', 'waiting')
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay);
+      .eq('appointment_date', targetDate);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
     const tokensAhead = waitingAheadCount || 0;
@@ -248,13 +310,14 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
         status: initialStatus,
         estimated_time: estimatedTime,
         notes: notes || null,
+        appointment_date: targetDate,
       }])
       .select()
       .single();
 
     if (insertErr || !token) throw insertErr || new Error('Failed to insert token');
 
-    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', today).maybeSingle();
+    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', targetDate).maybeSingle();
     if (!existingQueue) {
       await queryClient.from('queues').insert([{
         clinic_id: clinicId,
@@ -262,7 +325,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
         is_active: true,
         is_paused: false,
         current_token_id: null,
-        date: today,
+        date: targetDate,
       }]);
     }
 
@@ -281,6 +344,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       tokensAhead,
       estimatedWaitMinutes,
       createdAt: token.created_at,
+      appointmentDate: token.appointment_date,
     };
 
     const queueUpdatePayload = {
@@ -500,7 +564,7 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
     }
 
     if (!isAuthorized) {
-      return res.status(403).json({ success: false, error: 'Unauthorized: You do not have permission to cancel this token' });
+      return res.status(403).json({ success: false, error: 'Cannot cancel this token.' });
     }
 
     const { data: updatedToken, error: updateErr } = await queryClient

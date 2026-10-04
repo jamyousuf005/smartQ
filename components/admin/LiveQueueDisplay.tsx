@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   User, Clock, Users, Pause, Play, CheckCircle2, 
-  AlertCircle, Stethoscope, RefreshCw, SkipForward, Loader2, UserPlus, ChevronDown, ChevronUp
+  AlertCircle, Stethoscope, RefreshCw, SkipForward, Loader2, UserPlus, ChevronDown, ChevronUp, Calendar
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -20,7 +20,19 @@ import {
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Calendar as CalendarComponent } from '../ui/calendar';
+import { format } from 'date-fns';
 
+const formatTime12h = (time: string) => {
+  if (!time) return '';
+  const [hoursStr, minutes] = time.split(':');
+  let hours = parseInt(hoursStr, 10);
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  hours = hours ? hours : 12; 
+  return `${hours}:${minutes} ${ampm}`;
+};
 interface LiveDoctorQueueCard {
   doctorId: string;
   doctorName: string;
@@ -46,6 +58,8 @@ export function LiveQueueDisplay() {
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [liveTokens, setLiveTokens] = useState<any[]>([]);
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const dateStr = format(selectedDate, 'yyyy-MM-dd');
 
   // Queue Management States
   const [expandedDoctorId, setExpandedDoctorId] = useState<string | null>(null);
@@ -73,8 +87,8 @@ export function LiveQueueDisplay() {
     try {
       const [doctorsRes, statsRes, tokensRes] = await Promise.all([
         fetch('/api/admin/doctors'),
-        fetch('/api/admin/stats'),
-        fetch('/api/admin/tokens')
+        fetch(`/api/admin/stats?date=${dateStr}`),
+        fetch(`/api/admin/tokens?date=${dateStr}`)
       ]);
 
       const [doctorsJson, statsJson, tokensJson] = await Promise.all([
@@ -114,7 +128,7 @@ export function LiveQueueDisplay() {
 
   useEffect(() => {
     fetchLiveData();
-  }, []);
+  }, [selectedDate]);
 
   useEffect(() => {
     if (!socket || !stats?.clinicId) return;
@@ -165,7 +179,8 @@ export function LiveQueueDisplay() {
           doctorId: walkInDoctor,
           patientName: walkInName,
           patientAge: walkInAge ? parseInt(walkInAge) : null,
-          patientPhone: ''
+          patientPhone: '',
+          appointmentDate: dateStr
         }),
       });
       
@@ -361,6 +376,25 @@ export function LiveQueueDisplay() {
             <p className="text-white/80 text-sm">Real-time doctor queue monitoring and management</p>
           </div>
           <div className="flex items-center justify-between md:justify-end gap-4 flex-wrap">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button 
+                  variant="outline" 
+                  className="bg-white/10 hover:bg-white/20 border-white/20 text-white hover:text-white rounded-xl"
+                >
+                  <Calendar className="mr-2 h-4 w-4" />
+                  {format(selectedDate, "PPP")}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="end">
+                <CalendarComponent
+                  mode="single"
+                  selected={selectedDate}
+                  onSelect={(date) => date && setSelectedDate(date)}
+                  className="rounded-md border"
+                />
+              </PopoverContent>
+            </Popover>
             <Dialog open={isWalkInModalOpen} onOpenChange={setIsWalkInModalOpen}>
               <DialogTrigger asChild>
                 <Button className="bg-white text-teal-700 hover:bg-slate-100 shadow-md gap-2 rounded-xl border-0">
@@ -505,7 +539,7 @@ export function LiveQueueDisplay() {
                 <CardContent className="p-0 flex-1 flex flex-col">
                   <div className="p-6 flex-1 flex flex-col">
                     <div className="flex justify-between text-xs text-muted-foreground mb-4">
-                      <span>{queue.startTime} - {queue.endTime}</span>
+                      <span>{formatTime12h(queue.startTime)} - {formatTime12h(queue.endTime)}</span>
                       <span className="font-semibold text-slate-700">Fee: PKR {queue.consultationFee}</span>
                     </div>
 

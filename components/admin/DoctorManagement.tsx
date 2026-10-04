@@ -20,6 +20,15 @@ import { ImageWithFallback } from '../figma/ImageWithFallback';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 
+const formatTime12h = (time: string) => {
+  if (!time) return '';
+  const [hoursStr, minutes] = time.split(':');
+  let hours = parseInt(hoursStr, 10);
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  hours = hours ? hours : 12; 
+  return `${hours}:${minutes} ${ampm}`;
+};
 export function DoctorManagement() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -345,7 +354,7 @@ export function DoctorManagement() {
 
               <div className="flex items-center gap-2 text-sm text-gray-600 bg-blue-50 p-3 rounded-xl mb-4">
                 <Clock className="w-4 h-4 text-blue-600" />
-                <span>Timing: {doctor.startTime} - {doctor.endTime}</span>
+                <span>Timing: {formatTime12h(doctor.startTime)} - {formatTime12h(doctor.endTime)}</span>
               </div>
 
               <div className="flex gap-2">

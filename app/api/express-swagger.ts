@@ -170,6 +170,11 @@
  *               notes:
  *                 type: string
  *                 example: 'Walk-in emergency checkup'
+ *               appointmentDate:
+ *                 type: string
+ *                 format: date
+ *                 description: "Optional: Book for a future date (YYYY-MM-DD)"
+ *                 example: '2026-10-10'
  *     responses:
  *       201:
  *         description: Walk-in token issued successfully
@@ -240,6 +245,11 @@
  *                 format: uuid
  *               notes:
  *                 type: string
+ *               appointmentDate:
+ *                 type: string
+ *                 format: date
+ *                 description: "Optional: Book for a future date up to 15 days in advance (YYYY-MM-DD). Defaults to today if omitted."
+ *                 example: '2026-10-12'
  *     responses:
  *       201:
  *         description: Token booked successfully
