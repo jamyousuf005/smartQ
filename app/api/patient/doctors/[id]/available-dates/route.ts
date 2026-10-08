@@ -50,10 +50,10 @@ import { createAdminClient } from '@/lib/supabase/server';
 
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const doctorId = params.id;
+    const { id: doctorId } = await params;
     if (!doctorId) {
       return NextResponse.json({ success: false, error: 'Doctor ID is required' }, { status: 400 });
     }
