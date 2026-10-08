@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { format12HourTime } from '@/lib/utils/time';
 
 /**
  * @swagger

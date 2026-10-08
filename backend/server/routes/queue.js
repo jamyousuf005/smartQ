@@ -2,6 +2,7 @@ import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { queueControlSchema } from '../schemas.js';
+import { format12HourTime } from '../utils/time.js';
 
 export const queueRouter = express.Router();
 
@@ -37,6 +38,8 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     }
 
     const today = new Date().toISOString().split('T')[0];
+    const startOfDay = `${today}T00:00:00.000Z`;
+    const endOfDay = `${today}T23:59:59.999Z`;
 
     // 1. Fetch Doctor details
     const { data: doctor } = await queryClient
@@ -350,19 +353,25 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
 
 // GET /api/queue/live/:doctorId (or /api/patient/queue/live/:doctorId)
 // Public / Patient endpoint to retrieve complete real-time queue snapshot for a doctor
-queueRouter.get('/live/:doctorId', async (req, res) => {
+queueRouter.get('/live/:doctorId', requireAuth, async (req, res) => {
   try {
     const { doctorId } = req.params;
-    const today = new Date().toISOString().split('T')[0];
-    const startOfDay = `${today}T00:00:00.000Z`;
-    const endOfDay = `${today}T23:59:59.999Z`;
+    const { date } = req.query; // e.g. ?date=2026-10-08
+    
+    // Default to today if date is not provided
+    const targetDate = date ? new Date(date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+    const serverTime = new Date().toISOString();
+    
+    const startOfDay = `${targetDate}T00:00:00.000Z`;
+    const endOfDay = `${targetDate}T23:59:59.999Z`;
 
     const queryClient = createAdminClient();
+    const userId = req.user?.id; // Could be null if not logged in
 
     // Fetch Doctor details
     const { data: doctor, error: docErr } = await queryClient
       .from('doctors')
-      .select('id, name, specialization, image, clinic_id, is_active, avg_service_duration')
+      .select('id, name, specialization, image, clinic_id, is_available, avg_service_duration, max_tokens_per_day, working_days, start_time, end_time')
       .eq('id', doctorId)
       .single();
 
@@ -370,15 +379,65 @@ queueRouter.get('/live/:doctorId', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Doctor record not found' });
     }
 
-    // Fetch Queue state for today
+    // Fetch Queue state for target date
     const { data: queue } = await queryClient
       .from('queues')
       .select('*')
       .eq('doctor_id', doctorId)
-      .eq('date', today)
+      .eq('date', targetDate)
       .maybeSingle();
 
-    // Fetch all today's tokens for this doctor
+    // Check doctor schedule constraints
+    let isScheduled = true;
+    const targetDateObj = new Date(targetDate);
+    const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const targetDbDayName = dbDaysOfWeek[targetDateObj.getUTCDay()];
+
+    if (doctor.working_days && Array.isArray(doctor.working_days) && doctor.working_days.length > 0) {
+      const allWorkingDaysString = JSON.stringify(doctor.working_days).toLowerCase();
+      if (!allWorkingDaysString.includes(targetDbDayName.toLowerCase())) {
+        isScheduled = false; // Doctor does not work on this day
+      }
+    }
+
+    let isShiftEnded = false;
+    const todayStr = new Date().toISOString().split('T')[0];
+    if (targetDate === todayStr && doctor.end_time) {
+      const now = new Date();
+      const currentHours = now.getHours();
+      const currentMinutes = now.getMinutes();
+      const [endHours, endMinutes] = doctor.end_time.split(':').map(Number);
+      
+      const isOvernight = doctor.start_time && (parseInt(doctor.start_time.split(':')[0]) > endHours);
+      if (!isOvernight) {
+        if (currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes)) {
+          isShiftEnded = true;
+        }
+      } else {
+        const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
+        const isBeforeStart = currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes);
+        const isAfterEnd = currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes);
+        if (isBeforeStart && isAfterEnd) {
+          isShiftEnded = true;
+        }
+      }
+    }
+
+    // Determine unified queue status
+    let queueStatus = 'closed';
+    if (queue) {
+      if (queue.is_paused) {
+        queueStatus = 'paused';
+      } else if (queue.is_active) {
+        queueStatus = 'active';
+      } else {
+        queueStatus = (doctor.is_available && isScheduled && !isShiftEnded) ? 'open' : 'closed';
+      }
+    } else {
+      queueStatus = (doctor.is_available && isScheduled && !isShiftEnded) ? 'open' : 'closed';
+    }
+
+    // Fetch all tokens for this doctor on target date
     const { data: tokens } = await queryClient
       .from('tokens')
       .select('*, profiles(name)')
@@ -387,18 +446,51 @@ queueRouter.get('/live/:doctorId', async (req, res) => {
       .lte('created_at', endOfDay)
       .order('token_number', { ascending: true });
 
-    const currentToken = (tokens || []).find(t => t.status === 'in_progress');
-    const waitingTokens = (tokens || []).filter(t => t.status === 'waiting');
-    const completedTokens = (tokens || []).filter(t => t.status === 'completed');
+    const tokenList = tokens || [];
+    const currentToken = tokenList.find(t => t.status === 'in_progress');
+    const waitingTokens = tokenList.filter(t => t.status === 'waiting');
+    const completedTokens = tokenList.filter(t => t.status === 'completed');
+    
+    // Find the highest token number to determine the next token number
+    const highestToken = tokenList.reduce((max, t) => (t.token_number > max ? t.token_number : max), 0);
+    const nextTokenNumber = highestToken + 1;
 
-    const formattedTokens = (tokens || []).map(t => {
+    // Daily Token Cap & Remaining
+    const dailyTokenCap = doctor.max_tokens_per_day || 0;
+    const tokensRemaining = dailyTokenCap > 0 ? Math.max(0, dailyTokenCap - highestToken) : null;
+    
+    // Wait estimates
+    const avgConsultationMinutes = doctor.avg_service_duration || 15;
+    const tokensAheadIfBooked = waitingTokens.length;
+    const estimatedWaitMinutes = tokensAheadIfBooked * avgConsultationMinutes;
+
+    // Identify logged-in patient's token
+    const patientToken = userId ? tokenList.find(t => t.patient_id === userId && (t.status === 'waiting' || t.status === 'in_progress')) : null;
+
+    const formattedTokens = tokenList.map(t => {
       const isWalkIn = !t.patient_id && Boolean(t.walk_in_patient_name);
+      const realPatientName = isWalkIn ? t.walk_in_patient_name : (t.profiles?.name || 'Patient');
+      
+      // Privacy masking: Only show real name if it's the current patient's token, or if it's currently serving
+      let displayName = 'Masked Patient';
+      if (t.status === 'in_progress' || (userId && t.patient_id === userId)) {
+         displayName = realPatientName;
+      } else if (isWalkIn) {
+         // Optionally mask walk-ins if they are waiting, or show them. Let's mask them if waiting.
+         displayName = '***';
+      } else {
+         displayName = '***';
+      }
+
+      // estimatedTime is null if paused
+      const estimatedTime = queue?.is_paused ? null : format12HourTime(t.estimated_time);
+
       return {
         id: t.id,
         tokenNumber: t.token_number,
-        patientName: isWalkIn ? t.walk_in_patient_name : (t.profiles?.name || 'Patient'),
+        patientName: displayName,
         status: t.status,
-        estimatedTime: t.estimated_time,
+        estimatedTime: estimatedTime,
         tokenType: isWalkIn ? 'walk_in' : 'online_app',
         createdAt: t.created_at,
       };
@@ -407,18 +499,29 @@ queueRouter.get('/live/:doctorId', async (req, res) => {
     return res.json({
       success: true,
       data: {
+        serverTime,
+        queueDate: targetDate,
+        queueStatus,
         doctorId: doctor.id,
         doctorName: doctor.name,
         specialization: doctor.specialization,
         doctorImage: doctor.image || '',
         clinicId: doctor.clinic_id,
-        isAvailable: doctor.is_active,
+        isAvailable: doctor.is_available,
+        startTime: format12HourTime(doctor.start_time),
+        endTime: format12HourTime(doctor.end_time),
         isQueueActive: queue?.is_active ?? true,
         isQueuePaused: queue?.is_paused ?? false,
         currentTokenNumber: currentToken?.token_number || null,
         currentTokenPatientName: currentToken ? (currentToken.walk_in_patient_name || currentToken.profiles?.name || 'Patient') : null,
-        activeTokenId: currentToken?.id || null,
-        totalTokensToday: (tokens || []).length,
+        activeTokenId: patientToken?.id || null, // the logged-in patient's active token
+        nextTokenNumber,
+        dailyTokenCap,
+        tokensRemaining,
+        avgConsultationMinutes,
+        estimatedWaitMinutes,
+        tokensAheadIfBooked,
+        totalTokensToday: tokenList.length,
         totalWaiting: waitingTokens.length,
         totalServed: completedTokens.length,
         tokens: formattedTokens,

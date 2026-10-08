@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { format12HourTime } from '@/lib/utils/time';
 
 /**
  * @swagger
@@ -70,8 +71,8 @@ export async function GET(
         phone: clinic.phone,
         email: clinic.email,
         website: clinic.website,
-        openTime: clinic.open_time,
-        closeTime: clinic.close_time,
+        openTime: format12HourTime(clinic.open_time),
+        closeTime: format12HourTime(clinic.close_time),
         workingDays: clinic.working_days || [],
         specialties: clinic.specialties || [],
         facilities: clinic.facilities || [],

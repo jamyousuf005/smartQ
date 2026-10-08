@@ -1,5 +1,6 @@
-import { NextResponse } from 'next/server';
+  import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { format12HourTime } from '@/lib/utils/time';
 import { z } from 'zod';
 import { doctorSchema } from '@/lib/schemas/doctor';
 import redis from '@/lib/redis';
@@ -110,8 +111,8 @@ export async function GET() {
       consultationFee: doc.consultation_fee,
       avgServiceDuration: doc.avg_service_duration,
       workingDays: doc.working_days || [],
-      startTime: doc.start_time,
-      endTime: doc.end_time,
+      startTime: format12HourTime(doc.start_time),
+      endTime: format12HourTime(doc.end_time),
       maxTokensPerDay: doc.max_tokens_per_day,
       rating: doc.rating || 0,
       image: doc.image || '',

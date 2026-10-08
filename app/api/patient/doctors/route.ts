@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { format12HourTime } from '@/lib/utils/time';
 
 /**
  * @swagger
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
 
     const supabase = await createClient();
 
-    let query = supabase.from('doctors').select('*').order('created_at', { ascending: false });
+    let query = supabase.from('doctors').select('*, clinics(clinic_name, address)').order('created_at', { ascending: false });
 
     if (clinicId) {
       query = query.eq('clinic_id', clinicId);
@@ -89,6 +90,8 @@ export async function GET(request: Request) {
     const formattedDoctors = (doctors || []).map((doc) => ({
       id: doc.id,
       clinicId: doc.clinic_id,
+      clinicName: doc.clinics?.clinic_name || '',
+      clinicAddress: doc.clinics?.address || '',
       name: doc.name,
       qualification: doc.qualification,
       experience: doc.experience,
@@ -96,8 +99,8 @@ export async function GET(request: Request) {
       consultationFee: doc.consultation_fee,
       avgServiceDuration: doc.avg_service_duration,
       workingDays: doc.working_days || [],
-      startTime: doc.start_time,
-      endTime: doc.end_time,
+      startTime: format12HourTime(doc.start_time),
+      endTime: format12HourTime(doc.end_time),
       maxTokensPerDay: doc.max_tokens_per_day,
       rating: doc.rating || 0,
       image: doc.image || '',

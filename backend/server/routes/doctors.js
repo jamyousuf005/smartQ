@@ -30,7 +30,7 @@ doctorsRouter.patch('/:id/availability', requireAuth, async (req, res) => {
 
     const { data: doctor, error: updateErr } = await queryClient
       .from('doctors')
-      .update({ is_active: isAvailable, updated_at: new Date().toISOString() })
+      .update({ is_available: isAvailable, updated_at: new Date().toISOString() })
       .eq('id', doctorId)
       .select()
       .single();
@@ -89,7 +89,7 @@ doctorsRouter.patch('/:id/availability', requireAuth, async (req, res) => {
       data: {
         id: doctor.id,
         name: doctor.name,
-        isAvailable: doctor.is_active,
+        isAvailable: doctor.is_available,
         clinicId: doctor.clinic_id,
         reason: reason || '',
       },

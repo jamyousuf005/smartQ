@@ -2,6 +2,7 @@ import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
+import { format12HourTime } from '../utils/time.js';
 
 export const tokensRouter = express.Router();
 
@@ -180,7 +181,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       patientName: token.walk_in_patient_name,
       patientPhone: token.walk_in_patient_phone,
       status: token.status,
-      estimatedTime: token.estimated_time,
+      estimatedTime: format12HourTime(token.estimated_time),
       tokensAhead,
       estimatedWaitMinutes,
       tokenType: 'walk_in',
@@ -253,8 +254,8 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
 
     const queryClient = createAdminClient();
 
-    const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*').eq('id', doctorId).single();
-    if (docErr || !doctor) return res.status(404).json({ success: false, error: 'Selected doctor profile not found' });
+    const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*, clinics(clinic_name)').eq('id', doctorId).single();
+    if (docErr || !doctor) return res.status(404).json({ success: false, error: 'Selected doctor profile not found', errorCode: 'DOCTOR_UNAVAILABLE' });
 
     const { data: patientProfile } = await queryClient.from('profiles').select('name, phone, email').eq('id', targetUserId).single();
 
@@ -263,7 +264,33 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
 
     const dateValidationError = validateBookingDate(targetDate, doctor.working_days);
     if (dateValidationError) {
-      return res.status(400).json({ success: false, error: dateValidationError });
+      return res.status(400).json({ success: false, error: dateValidationError, errorCode: 'DATE_OUT_OF_RANGE' });
+    }
+
+    if (targetDate === today && doctor.end_time) {
+      const now = new Date();
+      const currentHours = now.getHours();
+      const currentMinutes = now.getMinutes();
+      const [endHours, endMinutes] = doctor.end_time.split(':').map(Number);
+      
+      const isOvernight = doctor.start_time && (parseInt(doctor.start_time.split(':')[0]) > endHours);
+      let isShiftEnded = false;
+      if (!isOvernight) {
+        if (currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes)) {
+          isShiftEnded = true;
+        }
+      } else {
+        const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
+        const isBeforeStart = currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes);
+        const isAfterEnd = currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes);
+        if (isBeforeStart && isAfterEnd) {
+          isShiftEnded = true;
+        }
+      }
+      
+      if (isShiftEnded) {
+        return res.status(400).json({ success: false, error: 'The queue is closed for today.', errorCode: 'QUEUE_CLOSED' });
+      }
     }
 
     const { data: activePatientToken } = await queryClient
@@ -276,13 +303,13 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .maybeSingle();
 
     if (activePatientToken) {
-      return res.status(400).json({ success: false, error: 'You already have an active token.' });
+      return res.status(400).json({ success: false, error: 'You already have an active token.', errorCode: 'ALREADY_BOOKED' });
     }
 
     const tokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
 
     if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
-      return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
+      return res.status(400).json({ success: false, error: `Daily appointment limit reached.`, errorCode: 'TOKEN_CAP_REACHED' });
     }
 
     const initialStatus = 'waiting';
@@ -296,9 +323,10 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .eq('appointment_date', targetDate);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const tokensAhead = waitingAheadCount || 0;
-    const estimatedWaitMinutes = tokensAhead * avgDurationMins;
-    const estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
+    
+    const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
+    const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
+    const estimatedTime = isFuture ? null : new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
     const { data: token, error: insertErr } = await queryClient
       .from('tokens')
@@ -333,14 +361,18 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       id: token.id,
       tokenNumber: token.token_number,
       clinicId: token.clinic_id,
+      clinicName: doctor.clinics?.clinic_name || '',
       doctorId: token.doctor_id,
+      doctorName: doctor.name,
+      specialization: doctor.specialization,
       patientId: token.patient_id,
       patientName: patientProfile?.name || 'Patient',
       patientPhone: patientProfile?.phone || '',
       tokenType: 'online_app',
       isWalkIn: false,
       status: token.status,
-      estimatedTime: token.estimated_time,
+      queueStatus: isFuture ? 'scheduled' : 'open',
+      estimatedTime: estimatedTime ? format12HourTime(estimatedTime) : null,
       tokensAhead,
       estimatedWaitMinutes,
       createdAt: token.created_at,
@@ -452,7 +484,7 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
         tokenType: isWalkIn ? 'walk_in' : 'online_app',
         isWalkIn,
         status: t.status,
-        estimatedTime: t.estimated_time,
+        estimatedTime: format12HourTime(t.estimated_time),
         notes: t.notes || '',
         createdAt: t.created_at,
       };
@@ -528,7 +560,7 @@ tokensRouter.get('/:id', requireAuth, async (req, res) => {
           yourTokenNumber: token.token_number,
           patientsAhead: tokensAhead,
           estimatedWaitMinutes,
-          estimatedTime: token.estimated_time,
+          estimatedTime: format12HourTime(token.estimated_time),
         },
         createdAt: token.created_at,
       },

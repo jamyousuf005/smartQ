@@ -43,9 +43,12 @@ export const requireAuth = async (req, res, next) => {
   const token = authHeader.split(' ')[1];
   try {
     const supabase = createAuthClient(token);
-    const { data: { user }, error } = await supabase.auth.getUser();
+    // Important: In a server environment with persistSession: false, 
+    // you must pass the token directly to getUser() to validate it.
+    const { data: { user }, error } = await supabase.auth.getUser(token);
     
     if (error || !user) {
+      console.error('requireAuth error:', error);
       req.user = null;
     } else {
       req.user = user;

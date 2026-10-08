@@ -279,11 +279,19 @@
  *                       type: string
  *                     patientPhone:
  *                       type: string
+ *                     doctorName:
+ *                       type: string
+ *                     clinicName:
+ *                       type: string
+ *                     specialization:
+ *                       type: string
  *                     tokenType:
  *                       type: string
  *                     isWalkIn:
  *                       type: boolean
  *                     status:
+ *                       type: string
+ *                     queueStatus:
  *                       type: string
  *                     estimatedTime:
  *                       type: string
@@ -295,6 +303,24 @@
  *                     createdAt:
  *                       type: string
  *                       format: date-time
+ *                     appointmentDate:
+ *                       type: string
+ *                       format: date
+ *       400:
+ *         description: Bad request or validation error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 error:
+ *                   type: string
+ *                 errorCode:
+ *                   type: string
+ *                   enum: [TOKEN_CAP_REACHED, DOCTOR_UNAVAILABLE, ALREADY_BOOKED, DATE_OUT_OF_RANGE, QUEUE_CLOSED]
  *   get:
  *     summary: Retrieve Doctor, Clinic, or Patient Tokens List (Patient App) [EXPRESS NODE]
  *     description: Retrieve today's tokens. Specify doctorId to view all tokens for a doctor for live queue tracking, clinicId for all clinic tokens, or userId for patient's own tokens.
