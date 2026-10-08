@@ -119,7 +119,7 @@ export async function GET(request: Request) {
       return NextResponse.json(
         { success: false, error: 'Registered clinic not found' },
         { status: 404 }
-      );
+      ); 
     }
 
     const clinic = clinicRes.data;
