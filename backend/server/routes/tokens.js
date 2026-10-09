@@ -299,6 +299,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .from('tokens')
       .select('id')
       .eq('patient_id', targetUserId)
+      .eq('doctor_id', doctorId) // Ensure they can still book DIFFERENT doctors on the same day
       .in('status', ['waiting', 'in_progress'])
       .eq('appointment_date', targetDate)
       .limit(1)
@@ -453,13 +454,15 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
       }
     }
 
-    if (doctorId) {
-      query = query.eq('doctor_id', doctorId);
-    } else if (clinicId) {
-      query = query.eq('clinic_id', clinicId);
-    } else if (isAdmin && userClinicId) {
-      query = query.eq('clinic_id', userClinicId);
+    if (doctorId) query = query.eq('doctor_id', doctorId);
+    if (clinicId) query = query.eq('clinic_id', clinicId);
+
+    if (isAdmin) {
+      if (userClinicId) {
+        query = query.eq('clinic_id', userClinicId);
+      }
     } else if (user?.id) {
+      // SECURITY FIX: Must always enforce patient isolation for non-admins
       query = query.eq('patient_id', user.id);
     }
 
