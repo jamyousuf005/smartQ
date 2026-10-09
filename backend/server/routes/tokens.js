@@ -67,9 +67,9 @@ const generateAtomicTokenNumber = async (doctorId, targetDate, queryClient) => {
     }
     return tokenNumber;
   } else {
-    // Fallback if Redis is unavailable (Race conditions possible here)
-    const { count } = await queryClient.from('tokens').select('id', { count: 'exact', head: true }).eq('doctor_id', doctorId).eq('appointment_date', targetDate);
-    return (count || 0) + 1;
+    // Fallback if Redis is unavailable (Race conditions possible here without RPC)
+    const { data } = await queryClient.from('tokens').select('token_number').eq('doctor_id', doctorId).eq('appointment_date', targetDate).order('token_number', { ascending: false }).limit(1).maybeSingle();
+    return (data?.token_number || 0) + 1;
   }
 };
 
@@ -138,9 +138,10 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       .eq('appointment_date', targetDate);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const tokensAhead = waitingAheadCount || 0;
-    const estimatedWaitMinutes = tokensAhead * avgDurationMins;
-    const estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
+    const isFuture = targetDate !== today;
+    const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
+    const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
+    const estimatedTime = isFuture ? null : new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
     const { data: token, error: insertErr } = await queryClient
       .from('tokens')
@@ -181,7 +182,8 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       patientName: token.walk_in_patient_name,
       patientPhone: token.walk_in_patient_phone,
       status: token.status,
-      estimatedTime: format12HourTime(token.estimated_time),
+      queueStatus: isFuture ? 'scheduled' : 'open',
+      estimatedTime: estimatedTime ? format12HourTime(estimatedTime) : null,
       tokensAhead,
       estimatedWaitMinutes,
       tokenType: 'walk_in',
@@ -220,9 +222,9 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
 
     if (redisClient && redisClient.status === 'ready') {
       const keysToDelete = [
-        `tokens:doctor:${doctorId}:${today}`,
-        `tokens:clinic:${clinicId}:${today}`,
-        `stats:clinic:${clinicId}:${today}`
+        `tokens:doctor:${doctorId}:${targetDate}`,
+        `tokens:clinic:${clinicId}:${targetDate}`,
+        `stats:clinic:${clinicId}:${targetDate}`
       ];
       await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
     }
@@ -410,9 +412,9 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
 
     if (redisClient && redisClient.status === 'ready') {
       const keysToDelete = [
-        `tokens:doctor:${doctorId}:${today}`,
-        `tokens:clinic:${clinicId}:${today}`,
-        `stats:clinic:${clinicId}:${today}`
+        `tokens:doctor:${doctorId}:${targetDate}`,
+        `tokens:clinic:${clinicId}:${targetDate}`,
+        `stats:clinic:${clinicId}:${targetDate}`
       ];
       await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
     }
@@ -513,15 +515,14 @@ tokensRouter.get('/:id', requireAuth, async (req, res) => {
     if (tokenErr || !token) return res.status(404).json({ success: false, error: 'Token record not found' });
 
     const doctorId = token.doctor_id;
-    const today = new Date(token.created_at).toISOString().split('T')[0];
-    const startOfDay = `${today}T00:00:00.000Z`;
+    const targetDate = token.appointment_date;
 
     const { data: currentToken } = await queryClient
       .from('tokens')
       .select('token_number, status')
       .eq('doctor_id', doctorId)
       .eq('status', 'in_progress')
-      .gte('created_at', startOfDay)
+      .eq('appointment_date', targetDate)
       .limit(1)
       .single();
 
@@ -531,7 +532,7 @@ tokensRouter.get('/:id', requireAuth, async (req, res) => {
       .eq('doctor_id', doctorId)
       .eq('status', 'waiting')
       .lt('token_number', token.token_number)
-      .gte('created_at', startOfDay);
+      .eq('appointment_date', targetDate);
 
     const tokensAhead = aheadCount || 0;
     const avgDurationMins = token.doctors?.avg_service_duration || 15;
@@ -623,12 +624,12 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
     io.to(`doctor:${token.doctor_id}`).emit('ETA_UPDATED', { doctorId: token.doctor_id, clinicId: token.clinic_id });
     io.to(`clinic:${token.clinic_id}`).emit('ETA_UPDATED', { doctorId: token.doctor_id, clinicId: token.clinic_id });
 
-    const today = new Date(token.created_at).toISOString().split('T')[0];
+    const targetDate = token.appointment_date;
     if (redisClient && redisClient.status === 'ready') {
       const keysToDelete = [
-        `tokens:doctor:${token.doctor_id}:${today}`,
-        `tokens:clinic:${token.clinic_id}:${today}`,
-        `stats:clinic:${token.clinic_id}:${today}`
+        `tokens:doctor:${token.doctor_id}:${targetDate}`,
+        `tokens:clinic:${token.clinic_id}:${targetDate}`,
+        `stats:clinic:${token.clinic_id}:${targetDate}`
       ];
       await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
     }
