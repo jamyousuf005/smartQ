@@ -322,25 +322,13 @@
  *                   type: string
  *                   enum: [TOKEN_CAP_REACHED, DOCTOR_UNAVAILABLE, ALREADY_BOOKED, DATE_OUT_OF_RANGE, QUEUE_CLOSED]
  *   get:
- *     summary: Retrieve Doctor, Clinic, or Patient Tokens List (Patient App) [EXPRESS NODE]
- *     description: Retrieve today's tokens. Specify doctorId to view all tokens for a doctor for live queue tracking, clinicId for all clinic tokens, or userId for patient's own tokens.
+ *     summary: Retrieve Patient Tokens List (Patient App) [EXPRESS NODE]
+ *     description: Retrieve tokens booked by the logged-in patient. Can specify userId to fetch specific patient's tokens.
  *     tags:
  *       - Patient APIs
  *     security:
  *       - bearerAuth: []
  *     parameters:
- *       - in: query
- *         name: doctorId
- *         required: false
- *         schema:
- *           type: string
- *         description: Doctor UUID to retrieve live queue tokens
- *       - in: query
- *         name: clinicId
- *         required: false
- *         schema:
- *           type: string
- *         description: Clinic UUID to retrieve clinic tokens
  *       - in: query
  *         name: userId
  *         required: false

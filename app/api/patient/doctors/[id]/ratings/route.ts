@@ -111,3 +111,156 @@ export async function GET(
     );
   }
 }
+
+/**
+ * @swagger
+ * /api/patient/doctors/{id}/ratings:
+ *   post:
+ *     summary: Submit Doctor Rating & Review (Patient App)
+ *     description: Submit a 1-5 star rating and optional review after completing an appointment token. Automatically updates doctor aggregate rating in database.
+ *     tags:
+ *       - Patient APIs
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Doctor UUID
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - clinicId
+ *               - stars
+ *             properties:
+ *               clinicId:
+ *                 type: string
+ *                 format: uuid
+ *                 example: 'c1010101-0000-0000-0000-000000000001'
+ *               stars:
+ *                 type: integer
+ *                 minimum: 1
+ *                 maximum: 5
+ *                 example: 5
+ *               review:
+ *                 type: string
+ *                 example: "Very professional doctor! Listened carefully to all symptoms."
+ *               userId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: "Dev parameter: Override patient user UUID"
+ *     responses:
+ *       201:
+ *         description: Rating submitted successfully
+ *       400:
+ *         description: Invalid rating value (must be 1 to 5 stars)
+ *       401:
+ *         description: Unauthorized
+ *       500:
+ *         description: Internal server error
+ */
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: doctorId } = await params;
+    const body = await request.json();
+    const { clinicId, stars, review } = body;
+
+    if (!doctorId || !clinicId || !stars) {
+      return NextResponse.json(
+        { success: false, error: 'Missing required parameters: doctorId, clinicId, and stars' },
+        { status: 400 }
+      );
+    }
+
+    const starRating = Number(stars);
+    if (isNaN(starRating) || starRating < 1 || starRating > 5) {
+      return NextResponse.json(
+        { success: false, error: 'Rating must be an integer between 1 and 5 stars' },
+        { status: 400 }
+      );
+    }
+
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user?.id) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Patient authentication required to submit review' },
+        { status: 401 }
+      );
+    }
+
+    const queryClient = createAdminClient();
+
+    // 1. Insert Rating Record
+    const { data: rating, error: insertErr } = await queryClient
+      .from('ratings')
+      .insert([
+        {
+          clinic_id: clinicId,
+          doctor_id: doctorId,
+          patient_id: user.id,
+          stars: starRating,
+          review: review || null,
+        },
+      ])
+      .select()
+      .single();
+
+    if (insertErr || !rating) {
+      console.error('Error inserting rating:', insertErr);
+      return NextResponse.json(
+        { success: false, error: insertErr?.message || 'Failed to submit rating' },
+        { status: 500 }
+      );
+    }
+
+    // 2. Recalculate Doctor Aggregate Average Rating
+    const { data: doctorRatings } = await queryClient
+      .from('ratings')
+      .select('stars')
+      .eq('doctor_id', doctorId);
+
+    if (doctorRatings && doctorRatings.length > 0) {
+      const totalStars = doctorRatings.reduce((sum: number, r: any) => sum + r.stars, 0);
+      const avgRating = Number((totalStars / doctorRatings.length).toFixed(1));
+
+      // Update doctor's aggregate rating in database
+      await queryClient
+        .from('doctors')
+        .update({ rating: avgRating, updated_at: new Date().toISOString() })
+        .eq('id', doctorId);
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Thank you! Your rating and review have been submitted successfully.',
+        data: {
+          id: rating.id,
+          doctorId: rating.doctor_id,
+          patientId: rating.patient_id,
+          stars: rating.stars,
+          review: rating.review || '',
+          createdAt: rating.created_at,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err: any) {
+    console.error('Error submitting rating:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to submit rating' },
+      { status: 500 }
+    );
+  }
+}
