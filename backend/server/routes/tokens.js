@@ -323,6 +323,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .eq('appointment_date', targetDate);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
+    const isFuture = targetDate !== today;
     
     const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
     const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
