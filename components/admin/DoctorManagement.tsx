@@ -52,6 +52,12 @@ export function DoctorManagement() {
     (doctor.specialization || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const ratedDoctors = doctors.filter(d => Number(d.rating) > 0);
+  const avgRating = ratedDoctors.length > 0
+    ? (ratedDoctors.reduce((sum, d) => sum + Number(d.rating), 0) / ratedDoctors.length).toFixed(1)
+    : '0.0';
+  const activeTodayCount = doctors.filter(d => d.is_available !== false).length;
+
   const handleDelete = async (doctorId: string) => {
     if (confirm('Are you sure you want to delete this doctor?')) {
       try {
@@ -170,7 +176,7 @@ export function DoctorManagement() {
               {isLoading ? (
                 <Skeleton className="h-8 w-12 bg-green-200/60" />
               ) : (
-                <p className="text-3xl text-green-900 font-bold">{doctors.length}</p>
+                <p className="text-3xl text-green-900 font-bold">{activeTodayCount}</p>
               )}
             </div>
             <div className="w-12 h-12 bg-green-500 rounded-2xl flex items-center justify-center">
@@ -186,7 +192,7 @@ export function DoctorManagement() {
               {isLoading ? (
                 <Skeleton className="h-8 w-12 bg-purple-200/60" />
               ) : (
-                <p className="text-3xl text-purple-900 font-bold">4.9</p>
+                <p className="text-3xl text-purple-900 font-bold">{avgRating}</p>
               )}
             </div>
             <div className="w-12 h-12 bg-purple-500 rounded-2xl flex items-center justify-center">
@@ -303,7 +309,9 @@ export function DoctorManagement() {
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-1">
                       <Star className="w-4 h-4 fill-yellow-400 text-yellow-400" />
-                      <span className="text-sm font-semibold">{doctor.rating || 4.9}</span>
+                      <span className="text-sm font-semibold">
+                        {Number(doctor.rating) > 0 ? Number(doctor.rating).toFixed(1) : 'New'}
+                      </span>
                     </div>
                     <span className="text-gray-300">•</span>
                     <span className="text-sm text-gray-600">{doctor.experience} years exp</span>

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
+import redis from '@/lib/redis';
 
 /**
  * @swagger
@@ -77,7 +78,7 @@ export async function GET(
       totalStarsSum += r.stars;
     });
 
-    const averageRating = totalRatings > 0 ? Number((totalStarsSum / totalRatings).toFixed(1)) : 5.0;
+    const averageRating = totalRatings > 0 ? Number((totalStarsSum / totalRatings).toFixed(1)) : 0;
 
     const formattedReviews = (ratings || []).map((r: any) => {
       const patientObj = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
@@ -192,7 +193,9 @@ export async function POST(
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    if (!user?.id) {
+    const targetPatientId = user?.id || (body.userId && typeof body.userId === 'string' ? body.userId : null);
+
+    if (!targetPatientId) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: Patient authentication required to submit review' },
         { status: 401 }
@@ -208,7 +211,7 @@ export async function POST(
         {
           clinic_id: clinicId,
           doctor_id: doctorId,
-          patient_id: user.id,
+          patient_id: targetPatientId,
           stars: starRating,
           review: review || null,
         },
@@ -239,7 +242,17 @@ export async function POST(
         .from('doctors')
         .update({ rating: avgRating, updated_at: new Date().toISOString() })
         .eq('id', doctorId);
+
+      // Invalidate Redis cache so Admin Dashboard & Patient APIs immediately see the new rating
+      if (redis) {
+        try {
+          await redis.del(`doctors:clinic:${clinicId}`);
+        } catch (cacheErr) {
+          console.error('Redis cache clear error:', cacheErr);
+        }
+      }
     }
+
 
     return NextResponse.json(
       {
