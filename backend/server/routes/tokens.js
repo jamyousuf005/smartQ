@@ -2,7 +2,7 @@ import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
-import { format12HourTime } from '../utils/time.js';
+import { format12HourTime, getLocalDate } from '../utils/time.js';
 
 export const tokensRouter = express.Router();
 
@@ -113,7 +113,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Doctor not in your clinic.' });
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDate();
     const targetDate = appointmentDate || today;
 
     const dateValidationError = validateBookingDate(targetDate, doctor.working_days);
@@ -263,7 +263,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
 
     const { data: patientProfile } = await queryClient.from('profiles').select('name, phone, email').eq('id', targetUserId).single();
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDate();
     const targetDate = appointmentDate || today;
 
     const dateValidationError = validateBookingDate(targetDate, doctor.working_days);

@@ -208,7 +208,12 @@ export function LiveQueueDisplay() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
-        body: JSON.stringify({ doctorId, action: 'next-patient' }),
+        body: JSON.stringify({ 
+          doctorId, 
+          action: 'next-patient',
+          appointmentDate: dateStr,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+        }),
       });
       const json = await res.json();
       if (json.success) {
@@ -239,7 +244,13 @@ export function LiveQueueDisplay() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
-        body: JSON.stringify({ doctorId, action: 'skip-patient', tokenId }),
+        body: JSON.stringify({ 
+          doctorId, 
+          action: 'skip-patient', 
+          tokenId,
+          appointmentDate: dateStr,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+        }),
       });
       const json = await res.json();
       if (json.success) {
@@ -273,7 +284,12 @@ export function LiveQueueDisplay() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
-        body: JSON.stringify({ doctorId, action }),
+        body: JSON.stringify({ 
+          doctorId, 
+          action,
+          appointmentDate: dateStr,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+        }),
       });
       const json = await res.json();
       if (json.success) {

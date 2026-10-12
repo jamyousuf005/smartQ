@@ -23,4 +23,6 @@ export const queueControlSchema = z.object({
     errorMap: () => ({ message: "Invalid queue action" })
   }),
   tokenId: z.string().uuid({ message: "Invalid token ID format" }).optional(),
+  appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format (expected YYYY-MM-DD)").optional(),
+  timeZone: z.string().optional(),
 });

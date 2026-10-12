@@ -2,7 +2,7 @@ import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { queueControlSchema } from '../schemas.js';
-import { format12HourTime } from '../utils/time.js';
+import { format12HourTime, getLocalDate, getLocalTimeParts } from '../utils/time.js';
 
 export const queueRouter = express.Router();
 
@@ -16,7 +16,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
       });
     }
 
-    const { doctorId, action, tokenId } = validation.data;
+    const { doctorId, action, tokenId, appointmentDate, timeZone } = validation.data;
     const io = req.app.get('io');
 
     const user = req.user;
@@ -37,7 +37,8 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
       clinicId = profile.clinic_id;
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    // Determine today in the local clinic/client timezone, or use the explicit appointmentDate from the active dashboard
+    const today = appointmentDate || getLocalDate(timeZone);
     const startOfDay = `${today}T00:00:00.000Z`;
     const endOfDay = `${today}T23:59:59.999Z`;
 
@@ -86,9 +87,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
 
     const restrictedActions = ['start-queue', 'pause-queue', 'next-patient', 'skip-patient'];
     if (restrictedActions.includes(action)) {
-      const now = new Date();
-      const currentHours = now.getHours();
-      const currentMinutes = now.getMinutes();
+      const { currentHours, currentMinutes } = getLocalTimeParts(timeZone);
 
       if (doctor.start_time) {
         const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
@@ -273,16 +272,14 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
       .select('id', { count: 'exact', head: true })
       .eq('doctor_id', doctorId)
       .eq('status', 'waiting')
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay);
+      .eq('appointment_date', today);
 
     const { data: currentToken } = await queryClient
       .from('tokens')
       .select('token_number, walk_in_patient_name, status, profiles(name)')
       .eq('doctor_id', doctorId)
       .in('status', ['in_progress', 'waiting'])
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay)
+      .eq('appointment_date', today)
       .order('token_number', { ascending: true })
       .limit(1)
       .single();
@@ -359,11 +356,8 @@ queueRouter.get('/live/:doctorId', requireAuth, async (req, res) => {
     const { date } = req.query; // e.g. ?date=2026-10-08
     
     // Default to today if date is not provided
-    const targetDate = date ? new Date(date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+    const targetDate = date ? String(date).split('T')[0] : getLocalDate();
     const serverTime = new Date().toISOString();
-    
-    const startOfDay = `${targetDate}T00:00:00.000Z`;
-    const endOfDay = `${targetDate}T23:59:59.999Z`;
 
     const queryClient = createAdminClient();
     const userId = req.user?.id; // Could be null if not logged in
@@ -389,7 +383,7 @@ queueRouter.get('/live/:doctorId', requireAuth, async (req, res) => {
 
     // Check doctor schedule constraints
     let isScheduled = true;
-    const targetDateObj = new Date(targetDate);
+    const targetDateObj = new Date(`${targetDate}T12:00:00Z`);
     const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const targetDbDayName = dbDaysOfWeek[targetDateObj.getUTCDay()];
 
@@ -401,7 +395,7 @@ queueRouter.get('/live/:doctorId', requireAuth, async (req, res) => {
     }
 
     let isShiftEnded = false;
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getLocalDate();
     if (targetDate === todayStr && doctor.end_time) {
       const now = new Date();
       const currentHours = now.getHours();
@@ -442,8 +436,7 @@ queueRouter.get('/live/:doctorId', requireAuth, async (req, res) => {
       .from('tokens')
       .select('*, profiles(name)')
       .eq('doctor_id', doctorId)
-      .gte('created_at', startOfDay)
-      .lte('created_at', endOfDay)
+      .eq('appointment_date', targetDate)
       .order('token_number', { ascending: true });
 
     const tokenList = tokens || [];

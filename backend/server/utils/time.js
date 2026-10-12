@@ -45,3 +45,49 @@ export function format12HourTime(timeStrOrIso) {
   return raw;
 }
 
+/**
+ * Returns YYYY-MM-DD date string in the target timezone (or system local if timezone omitted).
+ */
+export function getLocalDate(timeZone, date = new Date()) {
+  try {
+    if (timeZone) {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(date);
+    }
+  } catch (e) {
+    // Fallback if timezone string is invalid
+  }
+  const d = date instanceof Date ? date : new Date(date);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Returns { currentHours, currentMinutes } in the target timezone (or system local if timezone omitted).
+ */
+export function getLocalTimeParts(timeZone, date = new Date()) {
+  try {
+    if (timeZone) {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone,
+        hour: 'numeric',
+        minute: 'numeric',
+        hour12: false
+      }).formatToParts(date);
+      const hours = parseInt(parts.find(p => p.type === 'hour')?.value || '0', 10);
+      const minutes = parseInt(parts.find(p => p.type === 'minute')?.value || '0', 10);
+      return { currentHours: hours, currentMinutes: minutes };
+    }
+  } catch (e) {
+    // Fallback if timezone string is invalid
+  }
+  const d = date instanceof Date ? date : new Date(date);
+  return { currentHours: d.getHours(), currentMinutes: d.getMinutes() };
+}
+
