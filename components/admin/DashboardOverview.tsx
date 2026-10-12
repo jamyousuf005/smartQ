@@ -23,10 +23,12 @@ interface DoctorStat {
   avgServiceDuration: number;
   maxTokensPerDay: number;
   rating: number;
+  image?: string;
 }
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
+import { ImageWithFallback } from '../figma/ImageWithFallback';
 import dynamic from 'next/dynamic';
 
 const RevenueChart = dynamic(() => import('./RevenueChart').then(mod => mod.RevenueChart), { 
@@ -360,8 +362,18 @@ export function DashboardOverview() {
                 {doctorStats.map((doc: DoctorStat) => (
                   <div key={doc.doctorId} className="flex items-center justify-between p-3.5 border rounded-xl hover:bg-gray-50/50 transition-colors">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-teal-50 rounded-full flex items-center justify-center text-teal-700 text-sm font-semibold">
-                        {doc.doctorName.split(' ')[1]?.charAt(0) || doc.doctorName.charAt(0)}
+                      <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 bg-teal-50 border border-slate-100 flex items-center justify-center">
+                        {doc.image ? (
+                          <ImageWithFallback
+                            src={doc.image}
+                            alt={doc.doctorName}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span className="text-teal-700 text-sm font-semibold">
+                            {doc.doctorName.split(' ')[1]?.charAt(0) || doc.doctorName.charAt(0)}
+                          </span>
+                        )}
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-gray-900">{doc.doctorName}</p>

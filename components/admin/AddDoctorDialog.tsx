@@ -7,6 +7,7 @@ import { Label } from '../ui/label';
 import { toast } from 'sonner';
 import { Doctor } from '../../data/mockData';
 import { doctorSchema } from '@/lib/schemas/doctor';
+import { to24HourTime } from '@/lib/utils/time';
 
 interface AddDoctorDialogProps {
   onClose: () => void;
@@ -22,8 +23,8 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
     specialization: initialData?.specialization || '',
     consultationFee: initialData?.consultationFee?.toString() || '',
     avgServiceDuration: initialData?.avgServiceDuration?.toString() || '',
-    startTime: initialData?.startTime || '',
-    endTime: initialData?.endTime || '',
+    startTime: to24HourTime(initialData?.startTime),
+    endTime: to24HourTime(initialData?.endTime),
     maxTokensPerDay: initialData?.maxTokensPerDay?.toString() || ''
   });
 
@@ -45,6 +46,14 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (!file.type.startsWith('image/')) {
+        toast.error('Please select a valid image file');
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error('Image size must be less than 10MB');
+        return;
+      }
       setImageFile(file);
       const reader = new FileReader();
       reader.onloadend = () => {
@@ -80,6 +89,24 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
     setIsSubmitting(true);
 
     try {
+      let finalImageUrl: string | null = imagePreview ? (initialData?.image || null) : null;
+
+      if (imageFile) {
+        const uploadFormData = new FormData();
+        uploadFormData.append('file', imageFile);
+        uploadFormData.append('folder', 'doctors');
+
+        const uploadRes = await fetch('/api/files/upload', {
+          method: 'POST',
+          body: uploadFormData,
+        });
+        const uploadData = await uploadRes.json();
+        if (!uploadRes.ok || !uploadData.success) {
+          throw new Error(uploadData.error || 'Failed to upload doctor image');
+        }
+        finalImageUrl = uploadData.data?.publicUrl || null;
+      }
+
       const payload = {
         name: result.data.name,
         qualification: result.data.qualification,
@@ -91,6 +118,7 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
         startTime: result.data.startTime,
         endTime: result.data.endTime,
         maxTokensPerDay: Number(result.data.maxTokensPerDay || 30),
+        image: finalImageUrl,
       };
 
       const docId = initialData?.id || initialData?._id;
@@ -124,9 +152,9 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
           toast.error(response.error || 'Failed to add doctor');
         }
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      toast.error('An unexpected error occurred');
+      toast.error(error?.message || 'An unexpected error occurred');
     } finally {
       setIsSubmitting(false);
     }
@@ -160,9 +188,23 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
                 <span className="text-gray-400 text-sm text-center">No<br/>Image</span>
               )}
             </div>
-            <Label htmlFor="image" className="cursor-pointer text-teal-600 hover:text-teal-700 text-sm font-medium">
-              {imagePreview ? 'Change Photo' : 'Upload Photo'}
-            </Label>
+            <div className="flex items-center gap-3">
+              <Label htmlFor="image" className="cursor-pointer text-teal-600 hover:text-teal-700 text-sm font-medium">
+                {imagePreview ? 'Change Photo' : 'Upload Photo'}
+              </Label>
+              {imagePreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageFile(null);
+                    setImagePreview(null);
+                  }}
+                  className="text-red-500 hover:text-red-700 text-sm font-medium"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
             <Input 
               id="image" 
               type="file" 
@@ -326,7 +368,7 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
               disabled={isSubmitting}
               className="flex-1 bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 text-white"
             >
-              {isSubmitting ? 'Saving...' : initialData ? 'Save Changes' : 'Add Doctor'}
+              {isSubmitting ? (imageFile ? 'Uploading photo...' : 'Saving...') : initialData ? 'Save Changes' : 'Add Doctor'}
             </Button>
           </div>
         </form>

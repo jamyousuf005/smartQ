@@ -245,6 +245,13 @@
  *                 format: uuid
  *               notes:
  *                 type: string
+ *               isFuture:
+ *                 type: boolean
+ *                 description: "Optional: Explicitly indicate if this is a future scheduled appointment."
+ *                 example: false
+ *               userId:
+ *                 type: string
+ *                 description: "Optional: Patient user ID (overridden by JWT auth user)."
  *               appointmentDate:
  *                 type: string
  *                 format: date

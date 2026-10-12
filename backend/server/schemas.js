@@ -11,6 +11,8 @@ export const walkInSchema = z.object({
 export const patientBookingSchema = z.object({
   doctorId: z.string().uuid({ message: "Invalid doctor ID format" }),
   clinicId: z.string().uuid({ message: "Invalid clinic ID format" }),
+  userId: z.string().optional(),
+  isFuture: z.boolean().optional(),
   notes: z.string().max(500).optional(),
   appointmentDate: z.string().optional(),
 });

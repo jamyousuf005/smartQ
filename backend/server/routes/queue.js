@@ -506,6 +506,7 @@ queueRouter.get('/live/:doctorId', requireAuth, async (req, res) => {
         doctorName: doctor.name,
         specialization: doctor.specialization,
         doctorImage: doctor.image || '',
+        image: doctor.image || '',
         clinicId: doctor.clinic_id,
         isAvailable: doctor.is_available,
         startTime: format12HourTime(doctor.start_time),

@@ -179,6 +179,8 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       tokenNumber: token.token_number,
       clinicId: token.clinic_id,
       doctorId: token.doctor_id,
+      doctorName: doctor.name,
+      doctorImage: doctor.image || '',
       patientName: token.walk_in_patient_name,
       patientPhone: token.walk_in_patient_phone,
       status: token.status,
@@ -247,7 +249,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       });
     }
 
-    const { doctorId, clinicId, notes, appointmentDate } = validation.data;
+    const { doctorId, clinicId, notes, appointmentDate, isFuture: bodyIsFuture } = validation.data;
     const io = req.app.get('io');
     const user = req.user;
     const targetUserId = user?.id;
@@ -326,7 +328,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .eq('appointment_date', targetDate);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const isFuture = targetDate !== today;
+    const isFuture = typeof bodyIsFuture === 'boolean' ? bodyIsFuture : (targetDate !== today);
     
     const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
     const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
@@ -368,6 +370,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       clinicName: doctor.clinics?.clinic_name || '',
       doctorId: token.doctor_id,
       doctorName: doctor.name,
+      doctorImage: doctor.image || '',
       specialization: doctor.specialization,
       patientId: token.patient_id,
       patientName: patientProfile?.name || 'Patient',

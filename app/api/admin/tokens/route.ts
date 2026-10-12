@@ -104,7 +104,7 @@ export async function GET(request: Request) {
 
     let query = queryClient
       .from('tokens')
-      .select('*, profiles(name, phone, email), doctors(name, specialization)')
+      .select('*, profiles(name, phone, email), doctors(name, specialization, image)')
       .eq('appointment_date', dateStr)
       .order('token_number', { ascending: true });
 
@@ -139,6 +139,7 @@ export async function GET(request: Request) {
         clinicId: t.clinic_id,
         doctorId: t.doctor_id,
         doctorName: doctorObj?.name || '',
+        doctorImage: doctorObj?.image || '',
         patientId: t.patient_id || null,
         patientName: isWalkIn ? t.walk_in_patient_name : (profileObj?.name || 'Patient'),
         patientPhone: isWalkIn ? (t.walk_in_patient_phone || '') : (profileObj?.phone || ''),

@@ -5,7 +5,6 @@ CREATE TYPE user_role AS ENUM ('patient', 'admin');
 -- 1. Profiles (replaces user collection)
 CREATE TABLE profiles (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  clerk_id TEXT UNIQUE, -- Keep temporarily for migration script
   name TEXT NOT NULL,
   role user_role NOT NULL DEFAULT 'patient',
   email TEXT,

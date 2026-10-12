@@ -191,7 +191,7 @@ export async function PATCH(
     if (body.startTime) updatePayload.start_time = body.startTime;
     if (body.endTime) updatePayload.end_time = body.endTime;
     if (body.maxTokensPerDay !== undefined) updatePayload.max_tokens_per_day = body.maxTokensPerDay;
-    if (body.image) updatePayload.image = body.image;
+    if (body.image !== undefined) updatePayload.image = body.image;
 
     const { data: updatedDoctor, error: updateError } = await supabase
       .from('doctors')

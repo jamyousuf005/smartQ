@@ -7,7 +7,7 @@ import {
   Trash2, 
   Star, 
   Clock,
-  DollarSign,
+  Banknote,
   Calendar
 } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -19,16 +19,8 @@ import { AddDoctorDialog } from './AddDoctorDialog';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
+import { format12HourTime as formatTime12h } from '@/lib/utils/time';
 
-const formatTime12h = (time: string) => {
-  if (!time) return '';
-  const [hoursStr, minutes] = time.split(':');
-  let hours = parseInt(hoursStr, 10);
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12;
-  hours = hours ? hours : 12; 
-  return `${hours}:${minutes} ${ampm}`;
-};
 export function DoctorManagement() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -325,7 +317,7 @@ export function DoctorManagement() {
 
               <div className="grid grid-cols-2 gap-3 mb-4 text-sm">
                 <div className="flex items-center gap-2 text-gray-600">
-                  <DollarSign className="w-4 h-4 text-teal-600" />
+                  <Banknote className="w-4 h-4 text-teal-600" />
                   <span className="font-medium">PKR {doctor.consultationFee}</span>
                 </div>
                 <div className="flex items-center gap-2 text-gray-600">

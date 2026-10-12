@@ -54,8 +54,21 @@ export default function AuthCallback() {
             continue;
           }
 
-          const role = profile.role;
+          let role = profile.role;
           const selectedRole = localStorage.getItem('selectedRole');
+
+          // If a new user signs up on the Web Admin portal via Google (which defaults to 'patient' in the DB),
+          // safely promote them to 'admin' as long as they don't already belong to another clinic.
+          if (selectedRole === 'admin' && role === 'patient' && !profile.clinic_id) {
+            const { error: updateError } = await supabase
+              .from('profiles')
+              .update({ role: 'admin' })
+              .eq('id', user.id);
+
+            if (!updateError) {
+              role = 'admin';
+            }
+          }
 
           // Strict Security Check: If a registered user tries to log in under a different portal role, block access
           if (selectedRole && role !== selectedRole) {

@@ -11,6 +11,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
+import { ImageWithFallback } from '../figma/ImageWithFallback';
 import { useSocket } from '@/lib/hooks/useSocket';
 import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
@@ -23,16 +24,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Calendar as CalendarComponent } from '../ui/calendar';
 import { format } from 'date-fns';
+import { format12HourTime as formatTime12h } from '@/lib/utils/time';
 
-const formatTime12h = (time: string) => {
-  if (!time) return '';
-  const [hoursStr, minutes] = time.split(':');
-  let hours = parseInt(hoursStr, 10);
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12;
-  hours = hours ? hours : 12; 
-  return `${hours}:${minutes} ${ampm}`;
-};
 interface LiveDoctorQueueCard {
   doctorId: string;
   doctorName: string;
@@ -512,19 +505,19 @@ export function LiveQueueDisplay() {
               <Card className="ring-2 ring-teal-500/30 shadow-md transition-all border-0 overflow-hidden flex flex-col bg-white">
                 <CardHeader className="flex flex-row items-start justify-between pb-4 bg-slate-50 border-b border-slate-100">
                   <div className="flex items-center gap-3">
-                    {queue.image ? (
-                      <Image 
-                        src={queue.image} 
-                        alt={queue.doctorName} 
-                        width={48}
-                        height={48}
-                        className="w-12 h-12 rounded-2xl object-cover shadow-sm border border-slate-200"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center text-white font-bold text-lg shadow-sm">
-                        {queue.doctorName.split(' ')[1]?.charAt(0) || queue.doctorName.charAt(0)}
-                      </div>
-                    )}
+                    <div className="w-12 h-12 rounded-2xl overflow-hidden flex-shrink-0 bg-gradient-to-br from-teal-100 to-blue-100 shadow-sm border border-slate-200 flex items-center justify-center">
+                      {queue.image ? (
+                        <ImageWithFallback 
+                          src={queue.image} 
+                          alt={queue.doctorName} 
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-teal-500 to-blue-600 flex items-center justify-center text-white font-bold text-lg">
+                          {queue.doctorName.split(' ')[1]?.charAt(0) || queue.doctorName.charAt(0)}
+                        </div>
+                      )}
+                    </div>
                     <div>
                       <CardTitle className="text-lg">{queue.doctorName}</CardTitle>
                       <p className="text-sm text-teal-600 font-medium">{queue.specialization}</p>

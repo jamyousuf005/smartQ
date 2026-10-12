@@ -63,8 +63,8 @@ export async function POST(request: Request) {
 
     const supabaseAdmin = createAdminClient();
 
-    // 1. Ensure bucket 'clinic-assets' exists or create it
-    const bucketName = 'clinic-assets';
+    // 1. Ensure bucket 'smartq' exists or create it
+    const bucketName = 'smartq';
     const { data: buckets } = await supabaseAdmin.storage.listBuckets();
     const bucketExists = (buckets || []).some((b: any) => b.name === bucketName);
 
@@ -84,17 +84,11 @@ export async function POST(request: Request) {
       });
 
     if (uploadErr) {
-      console.warn('Supabase storage upload error:', uploadErr);
-      // Fallback response with simulated asset URL if storage bucket permissions restrict direct upload
-      const fallbackUrl = `https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80`;
-      return NextResponse.json({
-        success: true,
-        message: 'File upload processed (Dev Fallback)',
-        data: {
-          publicUrl: fallbackUrl,
-          fileName,
-        },
-      });
+      console.error('Supabase storage upload error:', uploadErr);
+      return NextResponse.json(
+        { success: false, error: uploadErr.message || 'Storage upload failed' },
+        { status: 500 }
+      );
     }
 
     // 3. Get Public URL for the uploaded file

@@ -10,7 +10,8 @@ export const doctorSchema = z.object({
   workingDays: z.array(z.string()).min(1, 'Select at least one working day'),
   startTime: z.string().min(1, 'Start time is required'),
   endTime: z.string().min(1, 'End time is required'),
-  maxTokensPerDay: z.coerce.number().min(1, 'Must allow at least 1 token per day')
+  maxTokensPerDay: z.coerce.number().min(1, 'Must allow at least 1 token per day'),
+  image: z.string().optional().nullable(),
 });
 
 export type DoctorFormData = z.infer<typeof doctorSchema>;

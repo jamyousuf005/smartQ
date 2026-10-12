@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Building2,
@@ -87,28 +87,63 @@ const steps = [
   },
 ];
 
+const STORAGE_KEY = 'smart_clinic_setup_draft';
+
+const defaultClinicData: ClinicData = {
+  clinicName: '',
+  tagline: '',
+  description: '',
+  address: '',
+  city: '',
+  state: '',
+  zipCode: '',
+  phone: '',
+  email: '',
+  website: '',
+  openTime: '09:00',
+  closeTime: '17:00',
+  workingDays: [],
+  specialties: '',
+  facilities: '',
+  emergencyServices: false,
+};
+
 export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) {
   const router = useRouter();
   const supabase = createClient();
   const [currentStep, setCurrentStep] = useState(1);
-  const [formData, setFormData] = useState<ClinicData>({
-    clinicName: '',
-    tagline: '',
-    description: '',
-    address: '',
-    city: '',
-    state: '',
-    zipCode: '',
-    phone: '',
-    email: '',
-    website: '',
-    openTime: '09:00',
-    closeTime: '17:00',
-    workingDays: [],
-    specialties: '',
-    facilities: '',
-    emergencyServices: false,
-  });
+  const [formData, setFormData] = useState<ClinicData>(defaultClinicData);
+  const [isLoaded, setIsLoaded] = useState(false);
+
+  // Restore draft from localStorage on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.formData) {
+          setFormData(prev => ({ ...prev, ...parsed.formData }));
+        }
+        if (parsed.currentStep && parsed.currentStep >= 1 && parsed.currentStep <= 5) {
+          setCurrentStep(parsed.currentStep);
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to load draft from localStorage', e);
+    } finally {
+      setIsLoaded(true);
+    }
+  }, []);
+
+  // Save draft to localStorage whenever formData or currentStep changes (after initial mount)
+  useEffect(() => {
+    if (!isLoaded) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ formData, currentStep }));
+    } catch (e) {
+      console.warn('Failed to save draft to localStorage', e);
+    }
+  }, [formData, currentStep, isLoaded]);
 
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -119,44 +154,72 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
         ? prev.workingDays.filter(d => d !== day)
         : [...prev.workingDays, day]
     }));
+    if (errors.workingDays) {
+      setErrors(prev => {
+        const next = { ...prev };
+        delete next.workingDays;
+        return next;
+      });
+    }
   };
 
-// ... (in the component)
+  const updateField = (field: keyof ClinicData, value: any) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+    if (errors[field]) {
+      setErrors(prev => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+  };
+
   const [errors, setErrors] = useState<Partial<Record<keyof ClinicData, string>>>({});
 
+  const stepFields: Record<number, (keyof ClinicData)[]> = {
+    1: ['clinicName'],
+    2: ['address', 'city'],
+    3: ['phone', 'email'],
+    4: ['workingDays'],
+    5: ['specialties'],
+  };
+
   const validateStep = (step: number) => {
-    const result = clinicSchema.safeParse(formData);
+    // Only pick the fields belonging to this step for validation
+    const fieldsToValidate = stepFields[step];
+    if (!fieldsToValidate) return true;
+
+    const currentStepData: Record<string, any> = {};
+    fieldsToValidate.forEach((f) => {
+      currentStepData[f] = formData[f];
+    });
+
+    const stepSchema = clinicSchema.pick(
+      fieldsToValidate.reduce((acc, field) => ({ ...acc, [field]: true }), {})
+    );
+
+    const result = stepSchema.safeParse(currentStepData);
     if (result.success) {
-      setErrors({});
+      // Clear errors for current step fields
+      setErrors(prev => {
+        const updated = { ...prev };
+        fieldsToValidate.forEach(f => delete updated[f]);
+        return updated;
+      });
       return true;
     }
 
     const newErrors: Partial<Record<keyof ClinicData, string>> = {};
     result.error.issues.forEach(issue => {
       const path = issue.path[0] as keyof ClinicData;
-      newErrors[path] = issue.message;
+      if (fieldsToValidate.includes(path)) {
+        newErrors[path] = issue.message;
+      }
     });
 
-    setErrors(newErrors);
-
-    // Check if current step has errors
-    const stepFields: Record<number, (keyof ClinicData)[]> = {
-      1: ['clinicName', 'tagline', 'description'],
-      2: ['address', 'city', 'state', 'zipCode'],
-      3: ['phone', 'email', 'website'],
-      4: ['openTime', 'closeTime', 'workingDays'],
-      5: ['specialties', 'facilities', 'emergencyServices'],
-    };
-
-    const currentStepFields = stepFields[step];
-    const hasErrorInCurrentStep = currentStepFields.some(field => newErrors[field]);
-
-    if (hasErrorInCurrentStep) {
-      toast.error('Please fix the errors before proceeding');
-      return false;
-    }
-
-    return true;
+    setErrors(prev => ({ ...prev, ...newErrors }));
+    toast.error('Please fill in the required fields before proceeding');
+    return false;
   };
 
   const handleNext = () => {
@@ -178,8 +241,24 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.specialties) {
-      toast.error('Please enter at least one specialty');
+    const fullResult = clinicSchema.safeParse(formData);
+    if (!fullResult.success) {
+      const newErrors: Partial<Record<keyof ClinicData, string>> = {};
+      fullResult.error.issues.forEach(issue => {
+        const path = issue.path[0] as keyof ClinicData;
+        newErrors[path] = issue.message;
+      });
+      setErrors(newErrors);
+
+      // Find first step that has error and jump to it
+      for (const [stepNum, fields] of Object.entries(stepFields)) {
+        if (fields.some(f => newErrors[f])) {
+          setCurrentStep(Number(stepNum));
+          break;
+        }
+      }
+
+      toast.error('Please fix the errors before completing setup');
       return;
     }
 
@@ -189,6 +268,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
       const response = await createClinic(formData);
       
       if (response.success) {
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch {}
         toast.success('Clinic setup completed!');
         onComplete(formData);
       } else {
@@ -219,6 +301,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
             type="button"
             variant="ghost"
             onClick={async () => {
+              try {
+                localStorage.removeItem(STORAGE_KEY);
+              } catch {}
               if (onLogout) {
                 onLogout();
               } else {
@@ -290,7 +375,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
         </div>
 
         {/* Form Content */}
-        <form onSubmit={handleSubmit} className="p-8">
+        <form onSubmit={handleSubmit} noValidate className="p-8">
           <AnimatePresence mode="wait">
             <motion.div
               key={currentStep}
@@ -307,10 +392,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                     <Input
                       id="clinicName"
                       value={formData.clinicName}
-                      onChange={(e) => setFormData({ ...formData, clinicName: e.target.value })}
+                      onChange={(e) => updateField('clinicName', e.target.value)}
                       placeholder="HealthCare Plus Clinic"
                       className={`h-12 ${errors.clinicName ? 'border-red-500' : ''}`}
-                      required
                     />
                     {errors.clinicName && <p className="text-red-500 text-xs mt-1">{errors.clinicName}</p>}
                   </div>
@@ -320,7 +404,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                     <Input
                       id="tagline"
                       value={formData.tagline}
-                      onChange={(e) => setFormData({ ...formData, tagline: e.target.value })}
+                      onChange={(e) => updateField('tagline', e.target.value)}
                       placeholder="Your health, our priority"
                       className="h-12"
                     />
@@ -331,7 +415,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                     <Textarea
                       id="description"
                       value={formData.description}
-                      onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                      onChange={(e) => updateField('description', e.target.value)}
                       placeholder="Describe your clinic, services, and what makes you special..."
                       rows={4}
                     />
@@ -347,10 +431,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                     <Input
                       id="address"
                       value={formData.address}
-                      onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                      onChange={(e) => updateField('address', e.target.value)}
                       placeholder="123 Main Street, Blue Area"
                       className={`h-12 ${errors.address ? 'border-red-500' : ''}`}
-                      required
                     />
                     {errors.address && <p className="text-red-500 text-xs mt-1">{errors.address}</p>}
                   </div>
@@ -361,10 +444,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                       <Input
                         id="city"
                         value={formData.city}
-                        onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                        onChange={(e) => updateField('city', e.target.value)}
                         placeholder="Islamabad"
                         className={`h-12 ${errors.city ? 'border-red-500' : ''}`}
-                        required
                       />
                       {errors.city && <p className="text-red-500 text-xs mt-1">{errors.city}</p>}
                     </div>
@@ -374,7 +456,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                       <Input
                         id="state"
                         value={formData.state}
-                        onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                        onChange={(e) => updateField('state', e.target.value)}
                         placeholder="ICT"
                         className="h-12"
                       />
@@ -386,7 +468,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                     <Input
                       id="zipCode"
                       value={formData.zipCode}
-                      onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })}
+                      onChange={(e) => updateField('zipCode', e.target.value)}
                       placeholder="44000"
                       className="h-12"
                     />
@@ -403,10 +485,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                       id="phone"
                       type="tel"
                       value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      onChange={(e) => updateField('phone', e.target.value)}
                       placeholder="+92-51-1234567"
                       className={`h-12 ${errors.phone ? 'border-red-500' : ''}`}
-                      required
                     />
                     {errors.phone && <p className="text-red-500 text-xs mt-1">{errors.phone}</p>}
                   </div>
@@ -417,10 +498,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                       id="email"
                       type="email"
                       value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      onChange={(e) => updateField('email', e.target.value)}
                       placeholder="info@healthcareplus.com"
                       className={`h-12 ${errors.email ? 'border-red-500' : ''}`}
-                      required
                     />
                     {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email}</p>}
                   </div>
@@ -431,7 +511,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                       id="website"
                       type="url"
                       value={formData.website}
-                      onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                      onChange={(e) => updateField('website', e.target.value)}
                       placeholder="https://www.healthcareplus.com"
                       className="h-12"
                     />
@@ -449,7 +529,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                         id="openTime"
                         type="time"
                         value={formData.openTime}
-                        onChange={(e) => setFormData({ ...formData, openTime: e.target.value })}
+                        onChange={(e) => updateField('openTime', e.target.value)}
                         className="h-12"
                       />
                     </div>
@@ -460,7 +540,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                         id="closeTime"
                         type="time"
                         value={formData.closeTime}
-                        onChange={(e) => setFormData({ ...formData, closeTime: e.target.value })}
+                        onChange={(e) => updateField('closeTime', e.target.value)}
                         className="h-12"
                       />
                     </div>
@@ -498,10 +578,10 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                     <Textarea
                       id="specialties"
                       value={formData.specialties}
-                      onChange={(e) => setFormData({ ...formData, specialties: e.target.value })}
+                      onChange={(e) => updateField('specialties', e.target.value)}
                       placeholder="e.g., Cardiology, Pediatrics, Orthopedics..."
                       rows={3}
-                      required
+                      className={errors.specialties ? 'border-red-500' : ''}
                     />
                     {errors.specialties && <p className="text-red-500 text-xs mt-1">{errors.specialties}</p>}
                     <p className="text-xs text-gray-500">Separate multiple specialties with commas</p>
@@ -512,7 +592,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                     <Textarea
                       id="facilities"
                       value={formData.facilities}
-                      onChange={(e) => setFormData({ ...formData, facilities: e.target.value })}
+                      onChange={(e) => updateField('facilities', e.target.value)}
                       placeholder="e.g., X-Ray, Lab Tests, Pharmacy, Ambulance..."
                       rows={3}
                     />
@@ -523,7 +603,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                       type="checkbox"
                       id="emergencyServices"
                       checked={formData.emergencyServices}
-                      onChange={(e) => setFormData({ ...formData, emergencyServices: e.target.checked })}
+                      onChange={(e) => updateField('emergencyServices', e.target.checked)}
                       className="w-5 h-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
                     />
                     <Label htmlFor="emergencyServices" className="cursor-pointer">

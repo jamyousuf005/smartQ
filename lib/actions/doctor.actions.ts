@@ -54,7 +54,7 @@ export async function addDoctor(formData: FormData) {
         end_time: validatedData.endTime,
         max_tokens_per_day: validatedData.maxTokensPerDay,
         rating: 4.5,
-        image: imageUrl || 'https://images.unsplash.com/photo-1632054224659-280be3239aff?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3Nzg4Nzd8MHwxfHNlYXJjaHwxfHxtYWxlJTIwZG9jdG9yJTIwcHJvZmVzc2lvbmFsfGVufDF8fHx8MTc3MTUwNDE0MXww&ixlib=rb-4.1.0&q=80&w=1080'
+        image: imageUrl || validatedData.image || null
       }])
       .select()
       .single();
@@ -176,6 +176,8 @@ export async function updateDoctor(doctorId: string, formData: FormData) {
 
     if (imageUrl) {
       updatePayload.image = imageUrl;
+    } else if (validatedData.image !== undefined) {
+      updatePayload.image = validatedData.image;
     }
 
     const { data: updatedDoctor, error: updateError } = await supabase

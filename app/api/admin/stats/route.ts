@@ -179,6 +179,7 @@ export async function GET(request: Request) {
       avgServiceDuration: doc.avg_service_duration,
       maxTokensPerDay: doc.max_tokens_per_day,
       rating: doc.rating || 0,
+      image: doc.image || '',
     }));
 
     const responseData = {
