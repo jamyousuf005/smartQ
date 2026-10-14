@@ -13,6 +13,7 @@ import CustomSignUp from './CustomSignUp';
 import CustomSignIn from './CustomSignIn';
 import CustomForgotPassword from './CustomForgotPassword';
 import GoogleAuthButton from './GoogleAuthButton';
+import { LoadingScreen } from '@/components/ui/LoadingScreen';
 
 // Types
 type FlowStep = 'splash' | 'slides' | 'name-entry' | 'hello' | 'auth-landing' | 'admin-auth-landing' | 'sign-in' | 'sign-up' | 'forgot-password';
@@ -85,9 +86,13 @@ export default function StartPage() {
 
   if (!isLoaded || isSignedIn) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-4">
-        <div className="w-10 h-10 border-4 border-teal-500 border-t-transparent rounded-full animate-spin"></div>
-      </div>
+      <LoadingScreen
+        category="ClinicQ Portal"
+        headline={isSignedIn ? "Resuming Your Active Session..." : "Connecting to ClinicQ..."}
+        subtext={isSignedIn ? "Routing you directly to your clinic dashboard." : "Initializing secure connection."}
+        progress={isSignedIn ? 85 : 45}
+        step={isSignedIn ? "Step 2 of 2: Directing to Dashboard" : "Step 1 of 2: Session Handshake"}
+      />
     );
   }
 
