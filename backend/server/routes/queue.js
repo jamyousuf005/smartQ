@@ -1,12 +1,12 @@
 import express from 'express';
-import { createAdminClient, requireAuth } from '../supabase.js';
+import { createAdminClient, requireAuth, requireAdmin, optionalAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { queueControlSchema } from '../schemas.js';
 import { format12HourTime, getLocalDate, getLocalTimeParts } from '../utils/time.js';
 
 export const queueRouter = express.Router();
 
-queueRouter.patch('/control', requireAuth, async (req, res) => {
+queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
   try {
     const validation = queueControlSchema.safeParse(req.body);
     if (!validation.success) {
@@ -19,23 +19,13 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
     const { doctorId, action, tokenId, appointmentDate, timeZone } = validation.data;
     const io = req.app.get('io');
 
-    const user = req.user;
-    const queryClient = createAdminClient();
-
-    // Security Check: Only admins (receptionists/clinic managers) can manipulate the queue
-    let clinicId;
-    if (user) {
-      const { data: profile } = await queryClient
-        .from('profiles')
-        .select('clinic_id, role')
-        .eq('id', user.id)
-        .single();
-      
-      if (!profile || profile.role !== 'admin') {
-        return res.status(403).json({ success: false, error: 'Unauthorized: Only clinic administrators can control the queue' });
-      }
-      clinicId = profile.clinic_id;
+    const profile = req.profile;
+    const clinicId = profile?.clinic_id;
+    if (!clinicId) {
+      return res.status(403).json({ success: false, error: 'Unauthorized: Admin has no clinic assigned' });
     }
+
+    const queryClient = createAdminClient();
 
     // Determine today in the local clinic/client timezone, or use the explicit appointmentDate from the active dashboard
     const today = appointmentDate || getLocalDate(timeZone);
@@ -53,7 +43,10 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Doctor record not found' });
     }
 
-    clinicId = clinicId || doctor.clinic_id;
+    // Verify tenant isolation: admin's clinic must match the doctor's clinic
+    if (doctor.clinic_id !== clinicId) {
+      return res.status(403).json({ success: false, error: 'Unauthorized: Doctor does not belong to your clinic' });
+    }
 
     // 2. Fetch or create active Queue row for doctor today
     let { data: queue } = await queryClient
@@ -350,7 +343,7 @@ queueRouter.patch('/control', requireAuth, async (req, res) => {
 
 // GET /api/queue/live/:doctorId (or /api/patient/queue/live/:doctorId)
 // Public / Patient endpoint to retrieve complete real-time queue snapshot for a doctor
-queueRouter.get('/live/:doctorId', requireAuth, async (req, res) => {
+queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
   try {
     const { doctorId } = req.params;
     const { date } = req.query; // e.g. ?date=2026-10-08
