@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
 import { setCache } from '@/lib/cache-helper';
+import { getClinicDate } from '@/lib/utils/time';
 
 /**
  * @swagger
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
     const targetClinicId = profile.clinic_id;
     const queryClient = createAdminClient();
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getClinicDate();
     const targetDate = urlDate || today;
     const cacheKey = `stats:clinic:${targetClinicId}:${targetDate}`;
 
@@ -154,10 +155,8 @@ export async function GET(request: Request) {
         totalMonthlyRevenue += fee;
       }
 
-      // Local date parsing to avoid timezone shift on graph
-      const dateObj = new Date(token.created_at);
-      dateObj.setMinutes(dateObj.getMinutes() - dateObj.getTimezoneOffset());
-      const localDateStr = dateObj.toISOString().split('T')[0];
+      // Local date parsing using clinic timezone to avoid graph date shifts
+      const localDateStr = getClinicDate(new Date(token.created_at));
       
       dailyRevenueMap[localDateStr] = (dailyRevenueMap[localDateStr] || 0) + fee;
     });

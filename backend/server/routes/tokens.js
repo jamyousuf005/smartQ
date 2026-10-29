@@ -2,7 +2,7 @@ import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
-import { format12HourTime, getLocalDate } from '../utils/time.js';
+import { format12HourTime, getLocalDate, getLocalTimeParts } from '../utils/time.js';
 
 export const tokensRouter = express.Router();
 
@@ -272,9 +272,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     }
 
     if (targetDate === today && doctor.end_time) {
-      const now = new Date();
-      const currentHours = now.getHours();
-      const currentMinutes = now.getMinutes();
+      const { currentHours, currentMinutes } = getLocalTimeParts();
       const [endHours, endMinutes] = doctor.end_time.split(':').map(Number);
       
       const isOvernight = doctor.start_time && (parseInt(doctor.start_time.split(':')[0]) > endHours);

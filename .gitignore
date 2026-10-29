@@ -42,3 +42,6 @@ next-env.d.ts
 
 # supabase temp files
 supabase/.temp/
+
+# documents
+ClinicQ_System_Specification_v5.pdf

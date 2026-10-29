@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { createClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
+import { getClinicDate, getClinicTimeParts } from '@/lib/utils/time';
 
 export async function PATCH(
   request: Request,
@@ -39,9 +40,7 @@ export async function PATCH(
     }
 
     if (doctorInfo.start_time) {
-      const now = new Date();
-      const currentHours = now.getHours();
-      const currentMinutes = now.getMinutes();
+      const { currentHours, currentMinutes } = getClinicTimeParts();
       const [startHours, startMinutes] = doctorInfo.start_time.split(':').map(Number);
       
       if (currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes)) {
@@ -80,7 +79,7 @@ export async function PATCH(
       .update({ is_paused: !is_available })
       .eq('doctor_id', id)
       .eq('is_active', true)
-      .eq('date', new Date().toISOString().split('T')[0]); // Current Date
+      .eq('date', getClinicDate()); // Current Clinic Date
 
     if (queueError) {
       console.error('Error updating queue pause state:', queueError);

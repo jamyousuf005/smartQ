@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
 import { setCache } from '@/lib/cache-helper';
+import { getClinicDate } from '@/lib/utils/time';
 
 /**
  * @swagger
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const doctorId = searchParams.get('doctorId');
     const status = searchParams.get('status');
-    const dateStr = searchParams.get('date') || new Date().toISOString().split('T')[0];
+    const dateStr = searchParams.get('date') || getClinicDate();
 
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();

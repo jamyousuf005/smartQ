@@ -390,9 +390,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
     let isShiftEnded = false;
     const todayStr = getLocalDate();
     if (targetDate === todayStr && doctor.end_time) {
-      const now = new Date();
-      const currentHours = now.getHours();
-      const currentMinutes = now.getMinutes();
+      const { currentHours, currentMinutes } = getLocalTimeParts();
       const [endHours, endMinutes] = doctor.end_time.split(':').map(Number);
       
       const isOvernight = doctor.start_time && (parseInt(doctor.start_time.split(':')[0]) > endHours);

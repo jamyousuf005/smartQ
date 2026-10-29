@@ -1,22 +1,41 @@
-export function format12HourTime(timeStrOrIso: string | null | undefined): string {
+export const DEFAULT_CLINIC_TIMEZONE = 'Asia/Karachi';
+
+/**
+ * Returns formatted 12-hour time string (e.g. "4:00 PM") from a 24h string ("16:00")
+ * or from an ISO timestamp string ("2026-10-29T15:30:00Z") using the clinic timezone.
+ */
+export function format12HourTime(
+  timeStrOrIso: string | null | undefined,
+  timeZone: string = DEFAULT_CLINIC_TIMEZONE
+): string {
   if (!timeStrOrIso) return '';
 
   const raw = String(timeStrOrIso).trim();
   if (!raw) return '';
 
-  // Handle ISO string
-  if (raw.includes('T')) {
+  // Handle ISO string or date string with 'T' or 'Z'
+  if (raw.includes('T') || raw.endsWith('Z')) {
     const date = new Date(raw);
     if (!isNaN(date.getTime())) {
-      let hours = date.getHours();
-      const minutes = date.getMinutes();
-      const ampm = hours >= 12 ? 'PM' : 'AM';
-      hours = hours % 12 || 12;
-      return `${hours}:${minutes.toString().padStart(2, '0')} ${ampm}`;
+      try {
+        return new Intl.DateTimeFormat('en-US', {
+          timeZone,
+          hour: 'numeric',
+          minute: 'numeric',
+          hour12: true,
+        }).format(date);
+      } catch (e) {
+        // Fallback to local if invalid timezone
+        let hours = date.getHours();
+        const minutes = date.getMinutes();
+        const ampm = hours >= 12 ? 'PM' : 'AM';
+        hours = hours % 12 || 12;
+        return `${hours}:${minutes.toString().padStart(2, '0')} ${ampm}`;
+      }
     }
   }
 
-  // Handle strings that already contain AM or PM (e.g. "4:00 PM", or corrupted "4:00 PM AM")
+  // Handle strings that already contain AM or PM (e.g. "4:00 PM")
   const ampmMatch = raw.match(/(am|pm)/i);
   if (ampmMatch) {
     const firstAmPm = ampmMatch[1].toUpperCase();
@@ -71,3 +90,46 @@ export function to24HourTime(timeStr: string | null | undefined): string {
   return raw;
 }
 
+/**
+ * Returns YYYY-MM-DD date string in the target clinic timezone (defaults to Asia/Karachi).
+ */
+export function getClinicDate(
+  date: Date = new Date(),
+  timeZone: string = DEFAULT_CLINIC_TIMEZONE
+): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch (e) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+}
+
+/**
+ * Returns { currentHours, currentMinutes } in the target clinic timezone (defaults to Asia/Karachi).
+ */
+export function getClinicTimeParts(
+  date: Date = new Date(),
+  timeZone: string = DEFAULT_CLINIC_TIMEZONE
+): { currentHours: number; currentMinutes: number } {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: 'numeric',
+      minute: 'numeric',
+      hour12: false,
+    }).formatToParts(date);
+    const hours = parseInt(parts.find(p => p.type === 'hour')?.value || '0', 10);
+    const minutes = parseInt(parts.find(p => p.type === 'minute')?.value || '0', 10);
+    return { currentHours: hours, currentMinutes: minutes };
+  } catch (e) {
+    return { currentHours: date.getHours(), currentMinutes: date.getMinutes() };
+  }
+}
