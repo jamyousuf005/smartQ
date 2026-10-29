@@ -261,18 +261,7 @@ export function DoctorManagement() {
         </div>
       ) : filteredDoctors.length === 0 ? (
         <Card className="p-12 text-center border-dashed border-2 border-gray-200">
-          <p className="text-lg font-semibold text-gray-900 mb-1">No doctors found</p>
-          <p className="text-sm text-gray-500 mb-4">Click "Add Doctor" above to register your clinic's first doctor.</p>
-          <Button
-            onClick={() => {
-              setEditingDoctor(null);
-              setShowAddDialog(true);
-            }}
-            className="bg-teal-600 text-white hover:bg-teal-700"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Add Doctor Now
-          </Button>
+          <p className="text-lg font-semibold text-gray-900">No doctors found</p>
         </Card>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

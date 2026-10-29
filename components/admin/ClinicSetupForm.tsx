@@ -225,14 +225,32 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
   const handleNext = () => {
     if (validateStep(currentStep)) {
       if (currentStep < 5) {
-        setCurrentStep(currentStep + 1);
+        const nextStep = currentStep + 1;
+        // Ensure no lingering errors exist on the step being navigated into so inputs never start red
+        const nextFields = stepFields[nextStep] || [];
+        setErrors(prev => {
+          const updated = { ...prev };
+          nextFields.forEach(f => delete updated[f]);
+          return updated;
+        });
+        setCurrentStep(nextStep);
       }
     }
   };
 
   const handleBack = () => {
     if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
+      const prevStep = currentStep - 1;
+      const currentFields = stepFields[currentStep] || [];
+      const prevFields = stepFields[prevStep] || [];
+      // Clear errors on both current and target step when navigating back
+      setErrors(prev => {
+        const updated = { ...prev };
+        currentFields.forEach(f => delete updated[f]);
+        prevFields.forEach(f => delete updated[f]);
+        return updated;
+      });
+      setCurrentStep(prevStep);
     }
   };
 
@@ -241,6 +259,18 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    // If submit is triggered on an intermediate step (e.g. via Enter key on an input),
+    // proceed to the next step rather than validating the entire form or marking future steps invalid
+    if (currentStep < 5) {
+      handleNext();
+      return;
+    }
+
+    // Validate the current final step first
+    if (!validateStep(5)) {
+      return;
+    }
+
     const fullResult = clinicSchema.safeParse(formData);
     if (!fullResult.success) {
       const newErrors: Partial<Record<keyof ClinicData, string>> = {};
@@ -248,12 +278,18 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
         const path = issue.path[0] as keyof ClinicData;
         newErrors[path] = issue.message;
       });
-      setErrors(newErrors);
 
       // Find first step that has error and jump to it
-      for (const [stepNum, fields] of Object.entries(stepFields)) {
+      for (const [stepNumStr, fields] of Object.entries(stepFields)) {
+        const stepNum = Number(stepNumStr);
         if (fields.some(f => newErrors[f])) {
-          setCurrentStep(Number(stepNum));
+          setCurrentStep(stepNum);
+          // Only show errors for that specific step so subsequent steps don't show red prematurely
+          const stepOnlyErrors: Partial<Record<keyof ClinicData, string>> = {};
+          fields.forEach(f => {
+            if (newErrors[f]) stepOnlyErrors[f] = newErrors[f];
+          });
+          setErrors(stepOnlyErrors);
           break;
         }
       }
@@ -375,7 +411,21 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
         </div>
 
         {/* Form Content */}
-        <form onSubmit={handleSubmit} noValidate className="p-8">
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'TEXTAREA') {
+              e.preventDefault();
+              if (currentStep < 5) {
+                handleNext();
+              } else {
+                handleSubmit(e);
+              }
+            }
+          }}
+          noValidate
+          className="p-8"
+        >
           <AnimatePresence mode="wait">
             <motion.div
               key={currentStep}
@@ -574,7 +624,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
               {currentStep === 5 && (
                 <div className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="specialties">Medical Specialties *</Label>
+                    <Label htmlFor="specialties">Medical Services & Specialties *</Label>
                     <Textarea
                       id="specialties"
                       value={formData.specialties}
@@ -633,6 +683,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
 
             {currentStep < 5 ? (
               <Button
+                key="btn-next-step"
                 type="button"
                 onClick={handleNext}
                 className="bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white flex items-center gap-2 px-8"
@@ -642,6 +693,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
               </Button>
             ) : (
               <Button
+                key="btn-submit-step"
                 type="submit"
                 disabled={isPending}
                 className="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white flex items-center gap-2 px-8 disabled:opacity-50"
