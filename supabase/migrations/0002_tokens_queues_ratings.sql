@@ -72,10 +72,7 @@ ALTER TABLE ratings ENABLE ROW LEVEL SECURITY;
 
 -- Allow public/authenticated read and clinic owner manage
 CREATE POLICY "Anyone can view queues" ON queues FOR SELECT USING (true);
-CREATE POLICY "Anyone can view tokens" ON tokens FOR SELECT USING (true);
 CREATE POLICY "Anyone can view ratings" ON ratings FOR SELECT USING (true);
 
-CREATE POLICY "Service role can manage tokens" ON tokens FOR ALL USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
-CREATE POLICY "Service role can manage queues" ON queues FOR ALL USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
-CREATE POLICY "Service role can manage appointments" ON appointments FOR ALL USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
-CREATE POLICY "Service role can manage ratings" ON ratings FOR ALL USING (auth.uid() IS NOT NULL) WITH CHECK (auth.uid() IS NOT NULL);
+-- NOTE: Tokens and Ratings mutations/access are secured with proper tenant and patient isolation
+-- See migration 0006_secure_tokens_and_ratings_rls.sql
