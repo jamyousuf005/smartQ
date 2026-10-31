@@ -52,67 +52,36 @@ const validateBookingDate = (targetDate, doctorWorkingDays, maxAdvanceDays = 15,
   return null; // Valid
 };
 
-const generateAtomicTokenNumber = async (doctorId, targetDate, queryClient) => {
-  // 1. Try DB atomic RPC with pg_advisory_xact_lock
-  try {
-    const { data: nextToken, error: rpcErr } = await queryClient.rpc('get_next_token_number', {
-      p_doctor_id: doctorId,
-      p_appointment_date: targetDate,
-    });
-    if (!rpcErr && typeof nextToken === 'number' && nextToken > 0) {
-      if (redisClient && redisClient.status === 'ready') {
-        const counterKey = `token_counter:${doctorId}:${targetDate}`;
-        await redisClient.set(counterKey, nextToken).catch(() => {});
-        await redisClient.expire(counterKey, 48 * 60 * 60).catch(() => {});
-      }
-      return nextToken;
+const bookTokenAtomically = async (queryClient, payload) => {
+  const { data, error } = await queryClient.rpc('book_token', {
+    p_clinic_id: payload.clinicId,
+    p_doctor_id: payload.doctorId,
+    p_patient_id: payload.patientId ?? null,
+    p_walk_in_patient_name: payload.walkInPatientName ?? null,
+    p_walk_in_patient_phone: payload.walkInPatientPhone ?? null,
+    p_status: payload.status,
+    p_estimated_time: payload.estimatedTime ?? null,
+    p_notes: payload.notes ?? null,
+    p_appointment_date: payload.appointmentDate,
+    p_set_queue_current: payload.setQueueCurrent ?? false,
+  });
+
+  if (error) {
+    const message = error.message || '';
+    if (message.includes('DAILY_CAP_REACHED')) {
+      const capError = new Error('Daily appointment limit reached.');
+      capError.errorCode = 'TOKEN_CAP_REACHED';
+      throw capError;
     }
-  } catch (err) {
-    console.warn('get_next_token_number RPC error, trying fallback:', err?.message);
-  }
-
-  // 2. Redis atomic counter fallback
-  if (redisClient && redisClient.status === 'ready') {
-    const counterKey = `token_counter:${doctorId}:${targetDate}`;
-    let tokenNumber = await redisClient.incr(counterKey);
-    
-    if (tokenNumber === 1) {
-      // Sync with DB in case Redis was flushed or counter just initialized
-      const { count } = await queryClient
-        .from('tokens')
-        .select('id', { count: 'exact', head: true })
-        .eq('doctor_id', doctorId)
-        .eq('appointment_date', targetDate);
-      if (count > 0) {
-        tokenNumber = count + 1;
-        await redisClient.set(counterKey, tokenNumber);
-      }
-      await redisClient.expire(counterKey, 48 * 60 * 60);
+    if (message.includes('ALREADY_BOOKED')) {
+      const duplicateError = new Error('You already have an active token.');
+      duplicateError.errorCode = 'ALREADY_BOOKED';
+      throw duplicateError;
     }
-    return tokenNumber;
+    throw error;
   }
 
-  // 3. Fallback query (backed by DB UNIQUE constraint)
-  const { data } = await queryClient
-    .from('tokens')
-    .select('token_number')
-    .eq('doctor_id', doctorId)
-    .eq('appointment_date', targetDate)
-    .order('token_number', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  return (data?.token_number || 0) + 1;
-};
-
-// Helper to decrement/rollback Redis counter if booking fails
-const rollbackRedisTokenCounter = async (doctorId, targetDate) => {
-  if (redisClient && redisClient.status === 'ready') {
-    const counterKey = `token_counter:${doctorId}:${targetDate}`;
-    await redisClient.decr(counterKey).catch((err) => {
-      console.warn('Failed to rollback Redis token counter:', err?.message);
-    });
-  }
+  return Array.isArray(data) ? data[0] : data;
 };
 
 // POST /api/tokens/walk-in
@@ -189,13 +158,6 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       }
     }
 
-    const tokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
-
-    if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
-      await rollbackRedisTokenCounter(doctorId, targetDate);
-      return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
-    }
-
     const isFuture = targetDate !== today;
 
     const { count: waitingAheadCount } = await queryClient
@@ -229,66 +191,28 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
     const estimatedTime = isFuture ? null : new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
-    // Insert with automatic atomic retry on token_number conflict
-    let token = null;
-    let insertErr = null;
-    let currentTokenNumber = tokenNumber;
-
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const insertResult = await queryClient
-        .from('tokens')
-        .insert([{
-          clinic_id: clinicId,
-          doctor_id: doctorId,
-          patient_id: null,
-          walk_in_patient_name: patientName,
-          walk_in_patient_phone: patientPhone || '',
-          token_number: currentTokenNumber,
-          status: initialStatus,
-          estimated_time: estimatedTime,
-          notes: notes || 'Walk-in Patient',
-          appointment_date: targetDate,
-        }])
-        .select()
-        .single();
-
-      if (!insertResult.error && insertResult.data) {
-        token = insertResult.data;
-        insertErr = null;
-        break;
+    let token;
+    try {
+      token = await bookTokenAtomically(queryClient, {
+        clinicId,
+        doctorId,
+        patientId: null,
+        walkInPatientName: patientName,
+        walkInPatientPhone: patientPhone || '',
+        status: initialStatus,
+        estimatedTime,
+        notes: notes || 'Walk-in Patient',
+        appointmentDate: targetDate,
+        setQueueCurrent: shouldAutoServe,
+      });
+    } catch (err) {
+      if (err?.errorCode === 'TOKEN_CAP_REACHED') {
+        return res.status(400).json({ success: false, error: 'Daily appointment limit reached.' });
       }
-
-      insertErr = insertResult.error;
-      // If unique constraint violation, regenerate next token number and retry
-      if (insertResult.error?.code === '23505' || insertResult.error?.message?.includes('duplicate key')) {
-        currentTokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
-        if (doctor.max_tokens_per_day && currentTokenNumber > doctor.max_tokens_per_day) {
-          await rollbackRedisTokenCounter(doctorId, targetDate);
-          return res.status(400).json({ success: false, error: 'Daily appointment limit reached.' });
-        }
-      } else {
-        break;
-      }
+      throw err;
     }
 
-    if (insertErr || !token) throw insertErr || new Error('Failed to insert walk-in token');
-
-    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', targetDate).maybeSingle();
-    if (!existingQueue) {
-      await queryClient.from('queues').insert([{
-        clinic_id: clinicId,
-        doctor_id: doctorId,
-        is_active: true,
-        is_paused: false,
-        current_token_id: shouldAutoServe ? token.id : null,
-        date: targetDate,
-      }]);
-    } else if (shouldAutoServe) {
-      await queryClient.from('queues').update({
-        current_token_id: token.id,
-        updated_at: new Date().toISOString(),
-      }).eq('id', existingQueue.id);
-    }
+    if (!token) throw new Error('Failed to insert walk-in token');
 
     // Public payload for broad broadcasts (omits sensitive PII)
     const publicTokenPayload = {
@@ -484,13 +408,6 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'You already have an active token.', errorCode: 'ALREADY_BOOKED' });
     }
 
-    const tokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
-
-    if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
-      await rollbackRedisTokenCounter(doctorId, targetDate);
-      return res.status(400).json({ success: false, error: `Daily appointment limit reached.`, errorCode: 'TOKEN_CAP_REACHED' });
-    }
-
     const initialStatus = 'waiting';
     const shouldAutoServe = false;
 
@@ -509,59 +426,29 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
     const estimatedTime = isFuture ? null : new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
-    // Insert with automatic atomic retry on token_number conflict
-    let token = null;
-    let insertErr = null;
-    let currentTokenNumber = tokenNumber;
-
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const insertResult = await queryClient
-        .from('tokens')
-        .insert([{
-          clinic_id: actualClinicId,
-          doctor_id: doctorId,
-          patient_id: targetUserId,
-          token_number: currentTokenNumber,
-          status: initialStatus,
-          estimated_time: estimatedTime,
-          notes: notes || null,
-          appointment_date: targetDate,
-        }])
-        .select()
-        .single();
-
-      if (!insertResult.error && insertResult.data) {
-        token = insertResult.data;
-        insertErr = null;
-        break;
+    let token;
+    try {
+      token = await bookTokenAtomically(queryClient, {
+        clinicId: actualClinicId,
+        doctorId,
+        patientId: targetUserId,
+        status: initialStatus,
+        estimatedTime,
+        notes: notes || null,
+        appointmentDate: targetDate,
+        setQueueCurrent: shouldAutoServe,
+      });
+    } catch (err) {
+      if (err?.errorCode === 'TOKEN_CAP_REACHED') {
+        return res.status(400).json({ success: false, error: 'Daily appointment limit reached.', errorCode: 'TOKEN_CAP_REACHED' });
       }
-
-      insertErr = insertResult.error;
-      // If unique constraint violation, regenerate next token number and retry
-      if (insertResult.error?.code === '23505' || insertResult.error?.message?.includes('duplicate key')) {
-        currentTokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
-        if (doctor.max_tokens_per_day && currentTokenNumber > doctor.max_tokens_per_day) {
-          await rollbackRedisTokenCounter(doctorId, targetDate);
-          return res.status(400).json({ success: false, error: 'Daily appointment limit reached.', errorCode: 'TOKEN_CAP_REACHED' });
-        }
-      } else {
-        break;
+      if (err?.errorCode === 'ALREADY_BOOKED') {
+        return res.status(400).json({ success: false, error: 'You already have an active token.', errorCode: 'ALREADY_BOOKED' });
       }
+      throw err;
     }
 
-    if (insertErr || !token) throw insertErr || new Error('Failed to insert token');
-
-    const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', targetDate).maybeSingle();
-    if (!existingQueue) {
-      await queryClient.from('queues').insert([{
-        clinic_id: actualClinicId,
-        doctor_id: doctorId,
-        is_active: true,
-        is_paused: false,
-        current_token_id: null,
-        date: targetDate,
-      }]);
-    }
+    if (!token) throw new Error('Failed to insert token');
 
     // Public payload for broadcasts (omits sensitive PII)
     const publicTokenPayload = {
