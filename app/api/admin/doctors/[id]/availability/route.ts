@@ -9,12 +9,25 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // 1. Verify Authentication
+    // 1. Verify Authentication & Role
     const supabaseClient = await createClient();
     const { data: { user } } = await supabaseClient.auth.getUser();
 
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { data: profile, error: profileError } = await supabaseClient
+      .from('profiles')
+      .select('clinic_id, role')
+      .eq('id', user.id)
+      .single();
+
+    if (profileError || !profile || profile.role !== 'admin' || !profile.clinic_id) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Access restricted to clinic administrators' },
+        { status: 403 }
+      );
     }
 
     const { id } = await params;
@@ -28,7 +41,7 @@ export async function PATCH(
     // or just let the receptionist's session handle it. But Admin Client is safer for complex cross-table updates.
     const adminSupabase = createAdminClient();
 
-    // Fetch doctor to verify start time
+    // Fetch doctor to verify start time and tenant ownership
     const { data: doctorInfo } = await adminSupabase
       .from('doctors')
       .select('start_time, clinic_id')
@@ -37,6 +50,14 @@ export async function PATCH(
       
     if (!doctorInfo) {
       return NextResponse.json({ success: false, error: 'Doctor not found' }, { status: 404 });
+    }
+
+    // Verify tenant isolation: admin's clinic must match doctor's clinic
+    if (doctorInfo.clinic_id !== profile.clinic_id) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Doctor does not belong to your clinic' },
+        { status: 403 }
+      );
     }
 
     if (doctorInfo.start_time) {
@@ -65,7 +86,9 @@ export async function PATCH(
     // 2.5 Invalidate the Redis cache for this clinic's doctors
     if (doctorInfo.clinic_id && redis) {
       try {
+        const today = getClinicDate();
         await redis.del(`doctors:clinic:${doctorInfo.clinic_id}`);
+        await redis.del(`doctors:clinic:${doctorInfo.clinic_id}:${today}`);
       } catch (redisErr) {
         console.error('Failed to clear redis cache:', redisErr);
       }

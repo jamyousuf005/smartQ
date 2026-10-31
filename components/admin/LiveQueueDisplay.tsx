@@ -24,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Calendar as CalendarComponent } from '../ui/calendar';
 import { format } from 'date-fns';
-import { format12HourTime as formatTime12h } from '@/lib/utils/time';
+import { format12HourTime as formatTime12h, isShiftCurrentlyActive } from '@/lib/utils/time';
 
 interface LiveDoctorQueueCard {
   doctorId: string;
@@ -565,6 +565,14 @@ export function LiveQueueDisplay() {
                           <div className="text-6xl font-bold mb-2 text-white">#{queue.currentToken}</div>
                           <div className="text-base font-medium text-white/90">{queue.currentPatient}</div>
                         </motion.div>
+                      ) : !isShiftCurrentlyActive(queue.startTime, queue.endTime) ? (
+                        <div className="bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
+                          <Clock className="w-10 h-10 text-slate-500 mb-2" />
+                          <div className="text-slate-900 font-semibold">Shift Ended</div>
+                          <div className="text-xs text-muted-foreground mt-1">
+                            {queue.totalWaiting > 0 ? `${queue.totalWaiting} patients queued for next shift` : 'All consultations wrapped up'}
+                          </div>
+                        </div>
                       ) : (
                         <div className="bg-gradient-to-br from-slate-50 to-teal-50/50 border border-teal-100 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
                           <AlertCircle className="w-10 h-10 text-teal-600/70 mb-2" />

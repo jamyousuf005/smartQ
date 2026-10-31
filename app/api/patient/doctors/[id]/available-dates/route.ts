@@ -2,8 +2,8 @@
  * @swagger
  * /api/patient/doctors/{id}/available-dates:
  *   get:
- *     summary: Retrieve available booking dates for a doctor (Patient App)
- *     description: Fetch the next 3 available working days for a specific doctor, skipping their off-days and fully booked days. Returns dates starting from tomorrow.
+ *     summary: Retrieve available booking dates for a doctor (Patient App) [Updated 2026-10-31]
+ *     description: Fetch the next 3 available working days for a specific doctor, skipping their off-days and fully booked days. Safely handles token count errors.
  *     tags:
  *       - Patient APIs
  *     parameters:
@@ -47,6 +47,7 @@
  */
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
+import { getClinicDate, DEFAULT_CLINIC_TIMEZONE } from '@/lib/utils/time';
 
 export async function GET(
   request: Request,
@@ -79,27 +80,35 @@ export async function GET(
     const availableDates = [];
     const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     
-    // Start from tomorrow
-    let currentDate = new Date();
-    currentDate.setDate(currentDate.getDate() + 1);
-    
-    // Look up to 30 days ahead to find the next 3 available days
+    // Look up to 30 days ahead starting from tomorrow using clinic timezone
+    const now = new Date();
     let daysChecked = 0;
     
     while (availableDates.length < 3 && daysChecked < 30) {
-      const dayName = dbDaysOfWeek[currentDate.getDay()];
+      daysChecked++;
+      const candidateDate = new Date(now.getTime() + daysChecked * 24 * 60 * 60 * 1000);
+      const targetDateStr = getClinicDate(candidateDate, DEFAULT_CLINIC_TIMEZONE);
+
+      // Determine day-of-week corresponding accurately to targetDateStr
+      const [y, m, d] = targetDateStr.split('-').map(Number);
+      const targetUtc = new Date(Date.UTC(y, m - 1, d));
+      const dayName = dbDaysOfWeek[targetUtc.getUTCDay()];
       
       // Check if it's a working day
       if (workingDays.includes(dayName)) {
-        const targetDateStr = currentDate.toISOString().split('T')[0];
-        
-        // Count how many tokens are booked for this day
+        // Count active tokens booked for this day (excluding cancelled tokens)
         const { count, error: countError } = await supabase
           .from('tokens')
           .select('id', { count: 'exact', head: true })
           .eq('doctor_id', doctorId)
-          .eq('appointment_date', targetDateStr);
+          .eq('appointment_date', targetDateStr)
+          .neq('status', 'cancelled');
           
+        if (countError) {
+          console.error(`Error counting tokens for date ${targetDateStr}:`, countError);
+          continue; // Safely skip this day if DB query fails rather than assuming 0 booked
+        }
+
         const bookedTokens = count || 0;
         
         if (maxTokens === 0 || bookedTokens < maxTokens) {
@@ -127,10 +136,6 @@ export async function GET(
           });
         }
       }
-      
-      // Move to next day
-      currentDate.setDate(currentDate.getDate() + 1);
-      daysChecked++;
     }
 
     return NextResponse.json({

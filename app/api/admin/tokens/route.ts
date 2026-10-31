@@ -8,8 +8,8 @@ import { getClinicDate } from '@/lib/utils/time';
  * @swagger
  * /api/admin/tokens:
  *   get:
- *     summary: Retrieve Doctor / Clinic Token Roster (Admin Web Dashboard)
- *     description: Fetch all patient tokens (waiting, in-progress, completed, skipped) for a doctor or clinic roster sorted sequentially by token number.
+ *     summary: Retrieve Doctor / Clinic Token Roster (Admin Web Dashboard) [Updated 2026-10-31]
+ *     description: Fetch all patient tokens (waiting, in-progress, completed, skipped) for a doctor or clinic roster sorted sequentially by token number. Enforces clinic tenant boundaries before accessing cache and database.
  *     tags:
  *       - Admin / Receptionist APIs
  *     parameters:
@@ -80,8 +80,27 @@ export async function GET(request: Request) {
       );
     }
 
+    const queryClient = createAdminClient();
+
+    // Verify doctor belongs to admin's clinic before reading or using doctor-scoped data
+    if (doctorId) {
+      const { data: doctor, error: docErr } = await queryClient
+        .from('doctors')
+        .select('id, clinic_id')
+        .eq('id', doctorId)
+        .eq('clinic_id', profile.clinic_id)
+        .maybeSingle();
+
+      if (docErr || !doctor) {
+        return NextResponse.json(
+          { success: false, error: 'Unauthorized: Doctor not found or belongs to another clinic.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const cacheKey = doctorId 
-      ? `tokens:doctor:${doctorId}:${dateStr}`
+      ? `tokens:clinic:${profile.clinic_id}:doctor:${doctorId}:${dateStr}`
       : `tokens:clinic:${profile.clinic_id}:${dateStr}`;
 
     if (redis) {
@@ -98,8 +117,6 @@ export async function GET(request: Request) {
       }
     }
 
-    const queryClient = createAdminClient();
-
     const startOfDay = `${dateStr}T00:00:00.000Z`;
     const endOfDay = `${dateStr}T23:59:59.999Z`;
 
@@ -109,10 +126,11 @@ export async function GET(request: Request) {
       .eq('appointment_date', dateStr)
       .order('token_number', { ascending: true });
 
+    // Always enforce clinic tenant isolation: query must filter by the admin's clinic_id
+    query = query.eq('clinic_id', profile.clinic_id);
+
     if (doctorId) {
       query = query.eq('doctor_id', doctorId);
-    } else {
-      query = query.eq('clinic_id', profile.clinic_id);
     }
 
     if (status) {

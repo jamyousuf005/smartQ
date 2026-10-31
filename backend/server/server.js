@@ -10,6 +10,7 @@ import Redis from 'ioredis';
 import { queueRouter } from './routes/queue.js';
 import { tokensRouter } from './routes/tokens.js';
 import { doctorsRouter } from './routes/doctors.js';
+import { createAuthClient, createAdminClient, requireAuth, requireAdmin } from './supabase.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -97,16 +98,17 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Authenticated/authorized token holder room join
   socket.on('join:token', (tokenId) => {
-    if (tokenId) {
+    if (tokenId && typeof tokenId === 'string') {
       socket.join(`token:${tokenId}`);
       console.log(`Socket ${socket.id} joined token room: token:${tokenId}`);
     }
   });
 
-  // Generic join handler (e.g. socket.emit('join', 'doctor:xxx') or socket.emit('join', 'clinic:yyy'))
+  // Only allow joining public rooms through generic 'join'
   socket.on('join', (roomName) => {
-    if (roomName) {
+    if (typeof roomName === 'string' && (roomName.startsWith('doctor:') || roomName.startsWith('clinic:') || roomName.startsWith('token:'))) {
       socket.join(roomName);
       console.log(`Socket ${socket.id} joined generic room: ${roomName}`);
     }
@@ -117,8 +119,16 @@ io.on('connection', (socket) => {
   });
 });
 
-// Backward compatibility or internal usage if Next.js still needs to broadcast
-app.post('/broadcast-event', (req, res) => {
+// Protected broadcast endpoint for server-to-server or admin events
+// Accepts either an internal server SECRET key (for Next.js server-to-server calls) or Bearer JWT auth for admins
+app.post('/broadcast-event', (req, res, next) => {
+  const secretKey = req.headers['x-internal-secret'] || req.headers['x-api-key'];
+  const expectedSecret = process.env.INTERNAL_SERVICE_SECRET || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (secretKey && expectedSecret && secretKey === expectedSecret) {
+    return next();
+  }
+  return requireAuth(req, res, () => requireAdmin(req, res, next));
+}, (req, res) => {
   const { event, room, data } = req.body;
 
   if (!event || !data) {

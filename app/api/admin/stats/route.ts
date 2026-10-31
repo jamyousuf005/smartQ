@@ -8,8 +8,8 @@ import { getClinicDate } from '@/lib/utils/time';
  * @swagger
  * /api/admin/stats:
  *   get:
- *     summary: Retrieve dashboard & queue analytics (Admin Dashboard) [Updated 2026-09-26 11:44 PM]
- *     description: Fetch real database metrics for a registered clinic or all registered clinics. Parallelized queries for maximum speed. [Updated 2026-09-26 11:44 PM - Response now includes full 'queues' array to synchronize paused states across clients]
+ *     summary: Retrieve dashboard & queue analytics (Admin Dashboard) [Updated 2026-10-31]
+ *     description: Fetch real database metrics for a registered clinic or all registered clinics. Parallelized queries for maximum speed. [Updated 2026-10-31 - Scoped strictly to authenticated administrator's clinic to prevent cross-tenant exposure]
  *     tags:
  *       - Admin / Receptionist APIs
  *     parameters:
@@ -91,7 +91,14 @@ export async function GET(request: Request) {
       try {
         const cachedData = await redis.get(cacheKey);
         if (cachedData) {
-          return NextResponse.json({ success: true, ...JSON.parse(cachedData) });
+          return NextResponse.json(
+            { success: true, ...JSON.parse(cachedData) },
+            {
+              headers: {
+                'Cache-Control': 'private, no-cache, no-store, must-revalidate',
+              },
+            }
+          );
         }
       } catch (redisErr) {
         console.error('Redis cache read error:', redisErr);
@@ -127,15 +134,18 @@ export async function GET(request: Request) {
     const doctorList = doctorsRes.data || [];
     const totalActiveDoctors = doctorList.length;
 
-    const totalAvgDuration = doctorList.reduce((acc, doc) => acc + (Number(doc.avg_service_duration) || 0), 0);
-    const avgWaitingTimeMinutes = totalActiveDoctors > 0 ? Math.round(totalAvgDuration / totalActiveDoctors) : 0;
-
     const dailyTokens = dailyTokensRes.data || [];
     const dailyTokenCount = dailyTokens.length;
     const patientsServedToday = dailyTokens.filter(t => t.status === 'completed').length;
     const patientsWaitingToday = dailyTokens.filter(t => t.status === 'waiting' || t.status === 'in_progress').length;
     const patientsSkippedToday = dailyTokens.filter(t => t.status === 'skipped').length;
     const patientsCancelledToday = dailyTokens.filter(t => t.status === 'cancelled').length;
+
+    // Calculate actual estimated waiting time across active clinic queues:
+    // (patients waiting in queue * doctor's average service duration)
+    const totalAvgDuration = doctorList.reduce((acc, doc) => acc + (Number(doc.avg_service_duration) || 0), 0);
+    const clinicAvgConsultationMins = totalActiveDoctors > 0 ? (totalAvgDuration / totalActiveDoctors) : 15;
+    const avgWaitingTimeMinutes = Math.round(patientsWaitingToday * clinicAvgConsultationMins);
     
     const monthlyTokenCount = monthlyTokenRes.count || 0;
     
@@ -211,7 +221,7 @@ export async function GET(request: Request) {
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=30',
+          'Cache-Control': 'private, no-cache, no-store, must-revalidate',
         },
       }
     );

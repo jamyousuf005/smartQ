@@ -2,7 +2,7 @@ import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
-import { format12HourTime, getLocalDate, getLocalTimeParts } from '../utils/time.js';
+import { format12HourTime, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive } from '../utils/time.js';
 
 export const tokensRouter = express.Router();
 
@@ -11,20 +11,21 @@ const isValidUUID = (str) => {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str.trim());
 };
 
-const validateBookingDate = (targetDate, doctorWorkingDays, maxAdvanceDays = 15) => {
-  const target = new Date(targetDate);
-  if (isNaN(target.getTime())) return 'Invalid date format.';
+const validateBookingDate = (targetDate, doctorWorkingDays, maxAdvanceDays = 15, timeZone) => {
+  if (!targetDate || typeof targetDate !== 'string') return 'Invalid date format.';
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const diffTime = target.getTime() - today.getTime();
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-  // Allow a 1-day buffer for timezone differences between server and client
-  if (diffDays < -1) {
+  const todayStr = getLocalDate(timeZone);
+  if (targetDate < todayStr) {
     return 'Cannot book appointments in the past.';
   }
+
+  const [tY, tM, tD] = targetDate.split('-').map(Number);
+  const [cY, cM, cD] = todayStr.split('-').map(Number);
+  if (!tY || !tM || !tD) return 'Invalid date format.';
+
+  const targetUtc = Date.UTC(tY, tM - 1, tD);
+  const currentUtc = Date.UTC(cY, cM - 1, cD);
+  const diffDays = Math.round((targetUtc - currentUtc) / (1000 * 60 * 60 * 24));
 
   if (diffDays > maxAdvanceDays) {
     return `Cannot book more than ${maxAdvanceDays} days in advance.`;
@@ -35,7 +36,7 @@ const validateBookingDate = (targetDate, doctorWorkingDays, maxAdvanceDays = 15)
     const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const fullDaysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     
-    const dayIndex = target.getUTCDay();
+    const dayIndex = new Date(targetUtc).getUTCDay();
     const targetDbDayName = dbDaysOfWeek[dayIndex];
     const targetFullDayName = fullDaysOfWeek[dayIndex];
     
@@ -52,24 +53,65 @@ const validateBookingDate = (targetDate, doctorWorkingDays, maxAdvanceDays = 15)
 };
 
 const generateAtomicTokenNumber = async (doctorId, targetDate, queryClient) => {
+  // 1. Try DB atomic RPC with pg_advisory_xact_lock
+  try {
+    const { data: nextToken, error: rpcErr } = await queryClient.rpc('get_next_token_number', {
+      p_doctor_id: doctorId,
+      p_appointment_date: targetDate,
+    });
+    if (!rpcErr && typeof nextToken === 'number' && nextToken > 0) {
+      if (redisClient && redisClient.status === 'ready') {
+        const counterKey = `token_counter:${doctorId}:${targetDate}`;
+        await redisClient.set(counterKey, nextToken).catch(() => {});
+        await redisClient.expire(counterKey, 48 * 60 * 60).catch(() => {});
+      }
+      return nextToken;
+    }
+  } catch (err) {
+    console.warn('get_next_token_number RPC error, trying fallback:', err?.message);
+  }
+
+  // 2. Redis atomic counter fallback
   if (redisClient && redisClient.status === 'ready') {
     const counterKey = `token_counter:${doctorId}:${targetDate}`;
     let tokenNumber = await redisClient.incr(counterKey);
     
     if (tokenNumber === 1) {
-      // Sync with DB to be absolutely safe (in case Redis was flushed but DB has data)
-      const { count } = await queryClient.from('tokens').select('id', { count: 'exact', head: true }).eq('doctor_id', doctorId).eq('appointment_date', targetDate);
+      // Sync with DB in case Redis was flushed or counter just initialized
+      const { count } = await queryClient
+        .from('tokens')
+        .select('id', { count: 'exact', head: true })
+        .eq('doctor_id', doctorId)
+        .eq('appointment_date', targetDate);
       if (count > 0) {
         tokenNumber = count + 1;
         await redisClient.set(counterKey, tokenNumber);
       }
-      await redisClient.expire(counterKey, 48 * 60 * 60); // 48-hour expiry
+      await redisClient.expire(counterKey, 48 * 60 * 60);
     }
     return tokenNumber;
-  } else {
-    // Fallback if Redis is unavailable (Race conditions possible here without RPC)
-    const { data } = await queryClient.from('tokens').select('token_number').eq('doctor_id', doctorId).eq('appointment_date', targetDate).order('token_number', { ascending: false }).limit(1).maybeSingle();
-    return (data?.token_number || 0) + 1;
+  }
+
+  // 3. Fallback query (backed by DB UNIQUE constraint)
+  const { data } = await queryClient
+    .from('tokens')
+    .select('token_number')
+    .eq('doctor_id', doctorId)
+    .eq('appointment_date', targetDate)
+    .order('token_number', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return (data?.token_number || 0) + 1;
+};
+
+// Helper to decrement/rollback Redis counter if booking fails
+const rollbackRedisTokenCounter = async (doctorId, targetDate) => {
+  if (redisClient && redisClient.status === 'ready') {
+    const counterKey = `token_counter:${doctorId}:${targetDate}`;
+    await redisClient.decr(counterKey).catch((err) => {
+      console.warn('Failed to rollback Redis token counter:', err?.message);
+    });
   }
 };
 
@@ -121,14 +163,40 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: dateValidationError });
     }
 
+    // Availability & Queue Pause Check for same-day walk-in tokens
+    if (targetDate === today) {
+      if (doctor.is_available === false) {
+        return res.status(400).json({
+          success: false,
+          error: `Dr. ${doctor.name} is temporarily unavailable. Live queue booking will resume shortly.`,
+          errorCode: 'DOCTOR_ON_BREAK',
+        });
+      }
+
+      const { data: queue } = await queryClient
+        .from('queues')
+        .select('is_paused, is_active')
+        .eq('doctor_id', doctorId)
+        .eq('date', today)
+        .maybeSingle();
+
+      if (queue && (queue.is_paused || queue.is_active === false)) {
+        return res.status(400).json({
+          success: false,
+          error: `Dr. ${doctor.name}'s queue is currently paused. Walk-in tokens cannot be issued right now.`,
+          errorCode: 'QUEUE_PAUSED',
+        });
+      }
+    }
+
     const tokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
 
     if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
+      await rollbackRedisTokenCounter(doctorId, targetDate);
       return res.status(400).json({ success: false, error: `Daily appointment limit reached.` });
     }
 
-    const initialStatus = 'waiting';
-    const shouldAutoServe = false;
+    const isFuture = targetDate !== today;
 
     const { count: waitingAheadCount } = await queryClient
       .from('tokens')
@@ -137,28 +205,71 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       .eq('status', 'waiting')
       .eq('appointment_date', targetDate);
 
+    // Check if doctor is already serving an active in-progress patient today
+    const { data: activeInProgressToken } = await queryClient
+      .from('tokens')
+      .select('id')
+      .eq('doctor_id', doctorId)
+      .eq('status', 'in_progress')
+      .eq('appointment_date', targetDate)
+      .limit(1)
+      .maybeSingle();
+
+    // Walk-ins automatically start serving immediately only if:
+    // 1. It is today and within the doctor's scheduled working day
+    // 2. The doctor's shift is currently active (start_time <= now <= end_time)
+    // 3. The doctor is marked available and not serving another active patient
+    // 4. There are no other patients waiting ahead
+    const isShiftActive = isDoctorWorkingOnDate(doctor.working_days) && isShiftCurrentlyActive(doctor.start_time, doctor.end_time);
+    const shouldAutoServe = !isFuture && isShiftActive && doctor.is_available !== false && !activeInProgressToken && (waitingAheadCount || 0) === 0;
+    const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
+
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const isFuture = targetDate !== today;
     const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
     const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
     const estimatedTime = isFuture ? null : new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
-    const { data: token, error: insertErr } = await queryClient
-      .from('tokens')
-      .insert([{
-        clinic_id: clinicId,
-        doctor_id: doctorId,
-        patient_id: null,
-        walk_in_patient_name: patientName,
-        walk_in_patient_phone: patientPhone || '',
-        token_number: tokenNumber,
-        status: initialStatus,
-        estimated_time: estimatedTime,
-        notes: notes || 'Walk-in Patient',
-        appointment_date: targetDate,
-      }])
-      .select()
-      .single();
+    // Insert with automatic atomic retry on token_number conflict
+    let token = null;
+    let insertErr = null;
+    let currentTokenNumber = tokenNumber;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const insertResult = await queryClient
+        .from('tokens')
+        .insert([{
+          clinic_id: clinicId,
+          doctor_id: doctorId,
+          patient_id: null,
+          walk_in_patient_name: patientName,
+          walk_in_patient_phone: patientPhone || '',
+          token_number: currentTokenNumber,
+          status: initialStatus,
+          estimated_time: estimatedTime,
+          notes: notes || 'Walk-in Patient',
+          appointment_date: targetDate,
+        }])
+        .select()
+        .single();
+
+      if (!insertResult.error && insertResult.data) {
+        token = insertResult.data;
+        insertErr = null;
+        break;
+      }
+
+      insertErr = insertResult.error;
+      // If unique constraint violation, regenerate next token number and retry
+      if (insertResult.error?.code === '23505' || insertResult.error?.message?.includes('duplicate key')) {
+        currentTokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
+        if (doctor.max_tokens_per_day && currentTokenNumber > doctor.max_tokens_per_day) {
+          await rollbackRedisTokenCounter(doctorId, targetDate);
+          return res.status(400).json({ success: false, error: 'Daily appointment limit reached.' });
+        }
+      } else {
+        break;
+      }
+    }
 
     if (insertErr || !token) throw insertErr || new Error('Failed to insert walk-in token');
 
@@ -169,20 +280,24 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
         doctor_id: doctorId,
         is_active: true,
         is_paused: false,
-        current_token_id: null,
+        current_token_id: shouldAutoServe ? token.id : null,
         date: targetDate,
       }]);
+    } else if (shouldAutoServe) {
+      await queryClient.from('queues').update({
+        current_token_id: token.id,
+        updated_at: new Date().toISOString(),
+      }).eq('id', existingQueue.id);
     }
 
-    const responsePayload = {
+    // Public payload for broad broadcasts (omits sensitive PII)
+    const publicTokenPayload = {
       id: token.id,
       tokenNumber: token.token_number,
       clinicId: token.clinic_id,
       doctorId: token.doctor_id,
       doctorName: doctor.name,
       doctorImage: doctor.image || '',
-      patientName: token.walk_in_patient_name,
-      patientPhone: token.walk_in_patient_phone,
       status: token.status,
       queueStatus: isFuture ? 'scheduled' : 'open',
       estimatedTime: estimatedTime ? format12HourTime(estimatedTime) : null,
@@ -194,29 +309,56 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       appointmentDate: token.appointment_date,
     };
 
-    const queueUpdatePayload = {
+    // Full payload containing patient contact details
+    const responsePayload = {
+      ...publicTokenPayload,
+      patientName: token.walk_in_patient_name,
+      patientPhone: token.walk_in_patient_phone,
+    };
+
+    const publicQueueUpdatePayload = {
       doctorId,
       clinicId,
-      tokenNumber,
+      tokenNumber: token.token_number,
       currentTokenNumber: shouldAutoServe ? token.token_number : null,
-      currentTokenPatientName: shouldAutoServe ? token.walk_in_patient_name : null,
       activeTokenId: shouldAutoServe ? token.id : null,
-      token: responsePayload,
+      token: publicTokenPayload,
       actionExecuted: shouldAutoServe ? 'auto-start-serving' : 'token-created',
     };
 
-    io.to(`doctor:${doctorId}`).emit('token:created', responsePayload);
-    io.to(`clinic:${clinicId}`).emit('token:created', responsePayload);
+    const privateQueueUpdatePayload = {
+      ...publicQueueUpdatePayload,
+      currentTokenPatientName: shouldAutoServe ? token.walk_in_patient_name : null,
+    };
+
+    io.to(`doctor:${doctorId}`).emit('token:created', {
+      tokenNumber: publicTokenPayload.tokenNumber,
+      status: publicTokenPayload.status,
+      doctorId: publicTokenPayload.doctorId,
+      clinicId: publicTokenPayload.clinicId,
+      estimatedTime: publicTokenPayload.estimatedTime,
+      appointmentDate: publicTokenPayload.appointmentDate,
+      tokensAhead: publicTokenPayload.tokensAhead,
+    });
+    io.to(`clinic:${clinicId}`).emit('token:created', {
+      tokenNumber: publicTokenPayload.tokenNumber,
+      status: publicTokenPayload.status,
+      doctorId: publicTokenPayload.doctorId,
+      clinicId: publicTokenPayload.clinicId,
+      estimatedTime: publicTokenPayload.estimatedTime,
+      appointmentDate: publicTokenPayload.appointmentDate,
+      tokensAhead: publicTokenPayload.tokensAhead,
+    });
     io.to(`token:${token.id}`).emit('token:created', responsePayload);
 
-    io.to(`doctor:${doctorId}`).emit('queue:updated', queueUpdatePayload);
-    io.to(`clinic:${clinicId}`).emit('queue:updated', queueUpdatePayload);
-    io.to(`token:${token.id}`).emit('queue:updated', queueUpdatePayload);
+    io.to(`doctor:${doctorId}`).emit('queue:updated', publicQueueUpdatePayload);
+    io.to(`clinic:${clinicId}`).emit('queue:updated', publicQueueUpdatePayload);
+    io.to(`token:${token.id}`).emit('queue:updated', privateQueueUpdatePayload);
 
     if (shouldAutoServe) {
-      io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', queueUpdatePayload);
-      io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', queueUpdatePayload);
-      io.to(`token:${token.id}`).emit('TOKEN_CALLED', queueUpdatePayload);
+      io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', publicQueueUpdatePayload);
+      io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', publicQueueUpdatePayload);
+      io.to(`token:${token.id}`).emit('TOKEN_CALLED', privateQueueUpdatePayload);
     }
 
     io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
@@ -261,6 +403,12 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*, clinics(clinic_name)').eq('id', doctorId).single();
     if (docErr || !doctor) return res.status(404).json({ success: false, error: 'Selected doctor profile not found', errorCode: 'DOCTOR_UNAVAILABLE' });
 
+    // Validate and enforce tenant consistency: doctor's clinic must match supplied clinicId (if provided)
+    if (clinicId && doctor.clinic_id && doctor.clinic_id !== clinicId) {
+      return res.status(400).json({ success: false, error: 'Doctor does not belong to the selected clinic' });
+    }
+    const actualClinicId = doctor.clinic_id || clinicId;
+
     const { data: patientProfile } = await queryClient.from('profiles').select('name, phone, email').eq('id', targetUserId).single();
 
     const today = getLocalDate();
@@ -295,6 +443,33 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       }
     }
 
+    // Availability & Queue Pause Check for same-day patient booking (targetDate === today)
+    // Future bookings (targetDate !== today) proceed unimpeded
+    if (targetDate === today) {
+      if (doctor.is_available === false) {
+        return res.status(400).json({
+          success: false,
+          error: `Dr. ${doctor.name} is temporarily unavailable. Live queue booking will resume shortly.`,
+          errorCode: 'DOCTOR_ON_BREAK',
+        });
+      }
+
+      const { data: queue } = await queryClient
+        .from('queues')
+        .select('is_paused, is_active')
+        .eq('doctor_id', doctorId)
+        .eq('date', today)
+        .maybeSingle();
+
+      if (queue && (queue.is_paused || queue.is_active === false)) {
+        return res.status(400).json({
+          success: false,
+          error: `Dr. ${doctor.name}'s queue is currently paused. Live queue booking will resume shortly.`,
+          errorCode: 'QUEUE_PAUSED',
+        });
+      }
+    }
+
     const { data: activePatientToken } = await queryClient
       .from('tokens')
       .select('id')
@@ -312,6 +487,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     const tokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
 
     if (doctor.max_tokens_per_day && tokenNumber > doctor.max_tokens_per_day) {
+      await rollbackRedisTokenCounter(doctorId, targetDate);
       return res.status(400).json({ success: false, error: `Daily appointment limit reached.`, errorCode: 'TOKEN_CAP_REACHED' });
     }
 
@@ -326,33 +502,59 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       .eq('appointment_date', targetDate);
 
     const avgDurationMins = doctor.avg_service_duration || 15;
-    const isFuture = typeof bodyIsFuture === 'boolean' ? bodyIsFuture : (targetDate !== today);
+    // Derive isFuture authoritatively from target calendar date vs today in clinic timezone
+    const isFuture = targetDate > today;
     
     const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
     const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
     const estimatedTime = isFuture ? null : new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
 
-    const { data: token, error: insertErr } = await queryClient
-      .from('tokens')
-      .insert([{
-        clinic_id: clinicId,
-        doctor_id: doctorId,
-        patient_id: targetUserId,
-        token_number: tokenNumber,
-        status: initialStatus,
-        estimated_time: estimatedTime,
-        notes: notes || null,
-        appointment_date: targetDate,
-      }])
-      .select()
-      .single();
+    // Insert with automatic atomic retry on token_number conflict
+    let token = null;
+    let insertErr = null;
+    let currentTokenNumber = tokenNumber;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const insertResult = await queryClient
+        .from('tokens')
+        .insert([{
+          clinic_id: actualClinicId,
+          doctor_id: doctorId,
+          patient_id: targetUserId,
+          token_number: currentTokenNumber,
+          status: initialStatus,
+          estimated_time: estimatedTime,
+          notes: notes || null,
+          appointment_date: targetDate,
+        }])
+        .select()
+        .single();
+
+      if (!insertResult.error && insertResult.data) {
+        token = insertResult.data;
+        insertErr = null;
+        break;
+      }
+
+      insertErr = insertResult.error;
+      // If unique constraint violation, regenerate next token number and retry
+      if (insertResult.error?.code === '23505' || insertResult.error?.message?.includes('duplicate key')) {
+        currentTokenNumber = await generateAtomicTokenNumber(doctorId, targetDate, queryClient);
+        if (doctor.max_tokens_per_day && currentTokenNumber > doctor.max_tokens_per_day) {
+          await rollbackRedisTokenCounter(doctorId, targetDate);
+          return res.status(400).json({ success: false, error: 'Daily appointment limit reached.', errorCode: 'TOKEN_CAP_REACHED' });
+        }
+      } else {
+        break;
+      }
+    }
 
     if (insertErr || !token) throw insertErr || new Error('Failed to insert token');
 
     const { data: existingQueue } = await queryClient.from('queues').select('id').eq('doctor_id', doctorId).eq('date', targetDate).maybeSingle();
     if (!existingQueue) {
       await queryClient.from('queues').insert([{
-        clinic_id: clinicId,
+        clinic_id: actualClinicId,
         doctor_id: doctorId,
         is_active: true,
         is_paused: false,
@@ -361,7 +563,8 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       }]);
     }
 
-    const responsePayload = {
+    // Public payload for broadcasts (omits sensitive PII)
+    const publicTokenPayload = {
       id: token.id,
       tokenNumber: token.token_number,
       clinicId: token.clinic_id,
@@ -370,9 +573,6 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       doctorName: doctor.name,
       doctorImage: doctor.image || '',
       specialization: doctor.specialization,
-      patientId: token.patient_id,
-      patientName: patientProfile?.name || 'Patient',
-      patientPhone: patientProfile?.phone || '',
       tokenType: 'online_app',
       isWalkIn: false,
       status: token.status,
@@ -384,39 +584,66 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       appointmentDate: token.appointment_date,
     };
 
-    const queueUpdatePayload = {
+    const responsePayload = {
+      ...publicTokenPayload,
+      patientId: token.patient_id,
+      patientName: patientProfile?.name || 'Patient',
+      patientPhone: patientProfile?.phone || '',
+    };
+
+    const publicQueueUpdatePayload = {
       doctorId,
-      clinicId,
-      tokenNumber,
+      clinicId: actualClinicId,
+      tokenNumber: token.token_number,
       currentTokenNumber: shouldAutoServe ? token.token_number : null,
-      currentTokenPatientName: shouldAutoServe ? patientProfile?.name || 'Patient' : null,
       activeTokenId: shouldAutoServe ? token.id : null,
-      token: responsePayload,
+      token: publicTokenPayload,
       actionExecuted: shouldAutoServe ? 'auto-start-serving' : 'token-created',
     };
 
-    io.to(`doctor:${doctorId}`).emit('token:created', responsePayload);
-    io.to(`clinic:${clinicId}`).emit('token:created', responsePayload);
+    const privateQueueUpdatePayload = {
+      ...publicQueueUpdatePayload,
+      currentTokenPatientName: shouldAutoServe ? patientProfile?.name || 'Patient' : null,
+    };
+
+    io.to(`doctor:${doctorId}`).emit('token:created', {
+      tokenNumber: publicTokenPayload.tokenNumber,
+      status: publicTokenPayload.status,
+      doctorId: publicTokenPayload.doctorId,
+      clinicId: publicTokenPayload.clinicId,
+      estimatedTime: publicTokenPayload.estimatedTime,
+      appointmentDate: publicTokenPayload.appointmentDate,
+      tokensAhead: publicTokenPayload.tokensAhead,
+    });
+    io.to(`clinic:${actualClinicId}`).emit('token:created', {
+      tokenNumber: publicTokenPayload.tokenNumber,
+      status: publicTokenPayload.status,
+      doctorId: publicTokenPayload.doctorId,
+      clinicId: publicTokenPayload.clinicId,
+      estimatedTime: publicTokenPayload.estimatedTime,
+      appointmentDate: publicTokenPayload.appointmentDate,
+      tokensAhead: publicTokenPayload.tokensAhead,
+    });
     io.to(`token:${token.id}`).emit('token:created', responsePayload);
 
-    io.to(`doctor:${doctorId}`).emit('queue:updated', queueUpdatePayload);
-    io.to(`clinic:${clinicId}`).emit('queue:updated', queueUpdatePayload);
-    io.to(`token:${token.id}`).emit('queue:updated', queueUpdatePayload);
+    io.to(`doctor:${doctorId}`).emit('queue:updated', publicQueueUpdatePayload);
+    io.to(`clinic:${actualClinicId}`).emit('queue:updated', publicQueueUpdatePayload);
+    io.to(`token:${token.id}`).emit('queue:updated', privateQueueUpdatePayload);
 
     if (shouldAutoServe) {
-      io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', queueUpdatePayload);
-      io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', queueUpdatePayload);
-      io.to(`token:${token.id}`).emit('TOKEN_CALLED', queueUpdatePayload);
+      io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', publicQueueUpdatePayload);
+      io.to(`clinic:${actualClinicId}`).emit('TOKEN_CALLED', publicQueueUpdatePayload);
+      io.to(`token:${token.id}`).emit('TOKEN_CALLED', privateQueueUpdatePayload);
     }
 
-    io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
-    io.to(`clinic:${clinicId}`).emit('ETA_UPDATED', { doctorId, clinicId });
+    io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId: actualClinicId });
+    io.to(`clinic:${actualClinicId}`).emit('ETA_UPDATED', { doctorId, clinicId: actualClinicId });
 
     if (redisClient && redisClient.status === 'ready') {
       const keysToDelete = [
         `tokens:doctor:${doctorId}:${targetDate}`,
-        `tokens:clinic:${clinicId}:${targetDate}`,
-        `stats:clinic:${clinicId}:${targetDate}`
+        `tokens:clinic:${actualClinicId}:${targetDate}`,
+        `stats:clinic:${actualClinicId}:${targetDate}`
       ];
       await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
     }
@@ -459,9 +686,10 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
     if (clinicId) query = query.eq('clinic_id', clinicId);
 
     if (isAdmin) {
-      if (userClinicId) {
-        query = query.eq('clinic_id', userClinicId);
+      if (!userClinicId) {
+        return res.status(403).json({ success: false, error: 'Unauthorized: Admin has no clinic assigned' });
       }
+      query = query.eq('clinic_id', userClinicId);
     } else if (user?.id) {
       // SECURITY FIX: Must always enforce patient isolation for non-admins
       query = query.eq('patient_id', user.id);
@@ -517,6 +745,23 @@ tokensRouter.get('/:id', requireAuth, async (req, res) => {
       .single();
 
     if (tokenErr || !token) return res.status(404).json({ success: false, error: 'Token record not found' });
+
+    // Authorization Check: Only token owner or admin of the clinic can view details
+    let isAuthorized = false;
+    if (req.user) {
+      if (token.patient_id === req.user.id) {
+        isAuthorized = true;
+      } else {
+        const { data: profile } = await queryClient.from('profiles').select('clinic_id, role').eq('id', req.user.id).single();
+        if (profile?.role === 'admin' && profile?.clinic_id === token.clinic_id) {
+          isAuthorized = true;
+        }
+      }
+    }
+
+    if (!isAuthorized) {
+      return res.status(403).json({ success: false, error: 'Unauthorized: You do not have permission to view this token' });
+    }
 
     const doctorId = token.doctor_id;
     const targetDate = token.appointment_date;

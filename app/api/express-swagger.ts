@@ -2,7 +2,7 @@
  * @swagger
  * /api/admin/queue/control:
  *   patch:
- *     summary: Live Queue Control Operations (Admin Web Dashboard) [EXPRESS NODE] [Updated 2026-09-26 11:44 PM]
+ *     summary: Live Queue Control Operations (Admin Web Dashboard) [EXPRESS NODE] [Updated 2026-10-31]
  *     description: Receptionist queue management operations (next-patient, skip-patient, pause-queue, resume-queue, start-queue). Automatically advances active patient token, recalculates ETAs, and broadcasts Socket.io events. Make sure to call this on the Express server base URL. [Updated 2026-09-26 11:44 PM - 'resume-queue' now automatically calculates pause duration and shifts 'estimated_time' for all waiting tokens to prevent overlaps]
  *     tags:
  *       - Admin / Receptionist APIs
@@ -64,7 +64,7 @@
  *
  * /api/patient/queue/live/{doctorId}:
  *   get:
- *     summary: Real-Time Doctor Live Queue Tracking Snapshot (Patient App / Public Screen) [EXPRESS NODE]
+ *     summary: Real-Time Doctor Live Queue Tracking Snapshot (Patient App / Public Screen) [EXPRESS NODE] [Updated 2026-10-31]
  *     description: Retrieves the complete real-time live queue snapshot for a doctor today. Shows doctor availability, currently serving token number, current patient name, count of waiting and completed tokens, and full token list. Public endpoint for patient live tracking.
  *     tags:
  *       - Patient APIs
@@ -141,7 +141,7 @@
  *
  * /api/admin/tokens/walk-in:
  *   post:
- *     summary: Issue Manual Walk-In Token (Admin Web Dashboard) [EXPRESS NODE]
+ *     summary: Issue Manual Walk-In Token (Admin Web Dashboard) [EXPRESS NODE] [Updated 2026-10-31]
  *     description: Receptionist issues a manual walk-in token for a patient. If no pending or active tokens exist for this doctor today, the token automatically starts serving (in_progress) immediately. Broadcasts Socket.io events (token:created, queue:updated, TOKEN_CALLED, ETA_UPDATED).
  *     tags:
  *       - Admin / Receptionist APIs
@@ -221,7 +221,7 @@
  *
  * /api/patient/tokens:
  *   post:
- *     summary: Book Patient Appointment Token (Patient App) [EXPRESS NODE]
+ *     summary: Book Patient Appointment Token (Patient App) [EXPRESS NODE] [Updated 2026-10-31]
  *     description: Patient books a queue token for today's consultation. If no pending or active tokens exist for the doctor today, the token automatically starts serving (in_progress) immediately. Broadcasts Socket.io events (token:created, queue:updated, TOKEN_CALLED, ETA_UPDATED).
  *     tags:
  *       - Patient APIs
@@ -447,7 +447,7 @@
  *
  * /api/admin/doctors/{id}/availability:
  *   patch:
- *     summary: Toggle Doctor Availability Status (Admin Dashboard) [EXPRESS NODE] [Updated 2026-09-26 11:44 PM]
+ *     summary: Toggle Doctor Availability Status (Admin Dashboard) [EXPRESS NODE] [Updated 2026-10-31]
  *     description: Receptionist temporarily toggles doctor available / unavailable status during operating hours. Emits real-time Socket.io events. [Updated 2026-09-26 11:44 PM - Now automatically invalidates the Redis doctor cache for the clinic upon update]
  *     tags:
  *       - Admin / Receptionist APIs

@@ -1,6 +1,6 @@
   import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { format12HourTime } from '@/lib/utils/time';
+import { format12HourTime, isDoctorWorkingOnDate, getClinicDate } from '@/lib/utils/time';
 import { z } from 'zod';
 import { doctorSchema } from '@/lib/schemas/doctor';
 import redis from '@/lib/redis';
@@ -9,8 +9,8 @@ import redis from '@/lib/redis';
  * @swagger
  * /api/admin/doctors:
  *   get:
- *     summary: Retrieve clinic doctors (Admin Dashboard) [Updated 2026-09-26 11:44 PM]
- *     description: Fetch all doctors belonging to the authenticated receptionist's clinic. [Updated 2026-09-26 11:44 PM - Response now correctly includes the 'is_available' boolean field in the mapped data]
+ *     summary: Retrieve clinic doctors (Admin Dashboard) [Updated 2026-10-31]
+ *     description: Fetch all doctors belonging to the authenticated receptionist's clinic with date-scoped caching and working day availability. [Updated 2026-10-31 - Response now correctly scopes cache by date and computes working day availability]
  *     tags:
  *       - Admin / Receptionist APIs
  *     responses:
@@ -73,7 +73,8 @@ export async function GET() {
     }
 
     // Step 3: Fetch doctors belonging to this clinic
-    const cacheKey = `doctors:clinic:${profile.clinic_id}`;
+    const today = getClinicDate();
+    const cacheKey = `doctors:clinic:${profile.clinic_id}:${today}`;
     if (redis) {
       try {
         const cached = await redis.get(cacheKey);
@@ -101,25 +102,32 @@ export async function GET() {
 
     const doctorsList = doctors || [];
 
-    const formattedDoctors = doctorsList.map((doc: any) => ({
-      id: doc.id,
-      clinicId: doc.clinic_id,
-      name: doc.name,
-      qualification: doc.qualification,
-      experience: doc.experience,
-      specialization: doc.specialization,
-      consultationFee: doc.consultation_fee,
-      avgServiceDuration: doc.avg_service_duration,
-      workingDays: doc.working_days || [],
-      startTime: format12HourTime(doc.start_time),
-      endTime: format12HourTime(doc.end_time),
-      maxTokensPerDay: doc.max_tokens_per_day,
-      rating: doc.rating || 0,
-      image: doc.image || '',
-      is_available: doc.is_available,
-      createdAt: doc.created_at,
-      updatedAt: doc.updated_at,
-    }));
+    const formattedDoctors = doctorsList.map((doc: any) => {
+      const isWorkingToday = isDoctorWorkingOnDate(doc.working_days);
+      const isAvailable = isWorkingToday && doc.is_available !== false;
+
+      return {
+        id: doc.id,
+        clinicId: doc.clinic_id,
+        name: doc.name,
+        qualification: doc.qualification,
+        experience: doc.experience,
+        specialization: doc.specialization,
+        consultationFee: doc.consultation_fee,
+        avgServiceDuration: doc.avg_service_duration,
+        workingDays: doc.working_days || [],
+        startTime: format12HourTime(doc.start_time),
+        endTime: format12HourTime(doc.end_time),
+        maxTokensPerDay: doc.max_tokens_per_day,
+        rating: doc.rating || 0,
+        image: doc.image || '',
+        is_available: isAvailable,
+        isAvailable,
+        isWorkingToday,
+        createdAt: doc.created_at,
+        updatedAt: doc.updated_at,
+      };
+    });
 
     const responseData = {
       success: true,

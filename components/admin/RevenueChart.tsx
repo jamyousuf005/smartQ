@@ -52,15 +52,21 @@ export function RevenueChart({
     const referenceDate = new Date(); // Use today as reference
     referenceDate.setHours(0, 0, 0, 0); // Normalize to midnight
     
-    let daysToSubtract = 30;
+    let daysPast = 15;
+    let daysFuture = 15;
     if (timeRange === "90d") {
-      daysToSubtract = 90;
+      daysPast = 45;
+      daysFuture = 45;
     } else if (timeRange === "7d") {
-      daysToSubtract = 7;
+      daysPast = 3;
+      daysFuture = 3;
     }
     
     const startDate = new Date(referenceDate);
-    startDate.setDate(startDate.getDate() - daysToSubtract);
+    startDate.setDate(startDate.getDate() - daysPast);
+
+    const endDate = new Date(referenceDate);
+    endDate.setDate(endDate.getDate() + daysFuture);
     
     // Create a map of existing data with local date parsing
     const dataMap = new Map();
@@ -75,9 +81,9 @@ export function RevenueChart({
       }
     });
 
-    // Generate continuous array of dates
+    // Generate continuous array of dates centered on today
     const continuousData = [];
-    for (let d = new Date(startDate); d <= referenceDate; d.setDate(d.getDate() + 1)) {
+    for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
       const timestamp = d.getTime();
       continuousData.push({
         date: new Date(timestamp).getTime(), // Use timestamp for recharts categorical axis sorting

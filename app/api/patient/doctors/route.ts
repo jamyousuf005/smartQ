@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { format12HourTime } from '@/lib/utils/time';
+import { format12HourTime, isDoctorWorkingOnDate } from '@/lib/utils/time';
 
 /**
  * @swagger
  * /api/patient/doctors:
  *   get:
- *     summary: Retrieve doctors (Patient App)
- *     description: Fetch active doctors for patients to browse in Flutter Mobile App. Supports filtering by clinicId, specialization, or search term.
+ *     summary: Retrieve doctors (Patient App) [Updated 2026-10-31]
+ *     description: Fetch active doctors for patients to browse in Flutter Mobile App. Supports filtering by clinicId, specialization, or search term with accurate working day availability checks.
  *     tags:
  *       - Patient APIs
  *     parameters:
@@ -87,26 +87,34 @@ export async function GET(request: Request) {
       );
     }
 
-    const formattedDoctors = (doctors || []).map((doc) => ({
-      id: doc.id,
-      clinicId: doc.clinic_id,
-      clinicName: doc.clinics?.clinic_name || '',
-      clinicAddress: doc.clinics?.address || '',
-      name: doc.name,
-      qualification: doc.qualification,
-      experience: doc.experience,
-      specialization: doc.specialization,
-      consultationFee: doc.consultation_fee,
-      avgServiceDuration: doc.avg_service_duration,
-      workingDays: doc.working_days || [],
-      startTime: format12HourTime(doc.start_time),
-      endTime: format12HourTime(doc.end_time),
-      maxTokensPerDay: doc.max_tokens_per_day,
-      rating: doc.rating || 0,
-      image: doc.image || '',
-      createdAt: doc.created_at,
-      updatedAt: doc.updated_at,
-    }));
+    const formattedDoctors = (doctors || []).map((doc) => {
+      const isWorkingToday = isDoctorWorkingOnDate(doc.working_days);
+      const isAvailable = isWorkingToday && doc.is_available !== false;
+
+      return {
+        id: doc.id,
+        clinicId: doc.clinic_id,
+        clinicName: doc.clinics?.clinic_name || '',
+        clinicAddress: doc.clinics?.address || '',
+        name: doc.name,
+        qualification: doc.qualification,
+        experience: doc.experience,
+        specialization: doc.specialization,
+        consultationFee: doc.consultation_fee,
+        avgServiceDuration: doc.avg_service_duration,
+        workingDays: doc.working_days || [],
+        startTime: format12HourTime(doc.start_time),
+        endTime: format12HourTime(doc.end_time),
+        maxTokensPerDay: doc.max_tokens_per_day,
+        rating: doc.rating || 0,
+        image: doc.image || '',
+        isAvailable,
+        is_available: isAvailable,
+        isWorkingToday,
+        createdAt: doc.created_at,
+        updatedAt: doc.updated_at,
+      };
+    });
 
     return NextResponse.json(
       {

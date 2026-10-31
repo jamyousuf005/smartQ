@@ -38,6 +38,11 @@ import { createAdminClient } from '@/lib/supabase/server';
  */
 
 export async function GET(request: Request) {
+  // Completely disable in production to prevent unauthenticated data exposure
+  if (process.env.NODE_ENV === 'production') {
+    return NextResponse.json({ success: false, error: 'Not available in production' }, { status: 404 });
+  }
+
   try {
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('userId');

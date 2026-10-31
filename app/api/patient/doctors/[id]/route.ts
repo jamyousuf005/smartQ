@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { format12HourTime } from '@/lib/utils/time';
+import { format12HourTime, isDoctorWorkingOnDate } from '@/lib/utils/time';
 
 /**
  * @swagger
  * /api/patient/doctors/{id}:
  *   get:
- *     summary: Retrieve single doctor by ID (Patient App)
- *     description: Fetch detailed information for a specific doctor in Flutter Mobile App using doctor UUID.
+ *     summary: Retrieve single doctor by ID (Patient App) [Updated 2026-10-31]
+ *     description: Fetch detailed information for a specific doctor in Flutter Mobile App with working days schedule validation.
  *     tags:
  *       - Patient APIs
  *     parameters:
@@ -56,6 +56,9 @@ export async function GET(
       );
     }
 
+    const isWorkingToday = isDoctorWorkingOnDate(doc.working_days);
+    const isAvailable = isWorkingToday && doc.is_available !== false;
+
     return NextResponse.json({
       success: true,
       data: {
@@ -75,6 +78,9 @@ export async function GET(
         maxTokensPerDay: doc.max_tokens_per_day,
         rating: doc.rating || 0,
         image: doc.image || '',
+        isAvailable,
+        is_available: isAvailable,
+        isWorkingToday,
         createdAt: doc.created_at,
         updatedAt: doc.updated_at,
       },

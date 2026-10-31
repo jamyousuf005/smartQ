@@ -117,8 +117,8 @@ export async function GET(
  * @swagger
  * /api/patient/doctors/{id}/ratings:
  *   post:
- *     summary: Submit Doctor Rating & Review (Patient App)
- *     description: Submit a 1-5 star rating and optional review after completing an appointment token. Automatically updates doctor aggregate rating in database.
+ *     summary: Submit Doctor Rating & Review (Patient App) [Updated 2026-10-31]
+ *     description: Submit a 1-5 star rating and optional review after completing an appointment visit. Validates completed tokens, enforces unique rating per patient/doctor pair, and recalculates aggregate rating.
  *     tags:
  *       - Patient APIs
  *     parameters:
@@ -193,18 +193,56 @@ export async function POST(
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
-    const targetPatientId = user?.id || (body.userId && typeof body.userId === 'string' ? body.userId : null);
-
-    if (!targetPatientId) {
+    // Enforce genuine authentication - do not allow arbitrary client spoofing via body.userId
+    if (!user) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: Patient authentication required to submit review' },
         { status: 401 }
       );
     }
+    const targetPatientId = user.id;
 
     const queryClient = createAdminClient();
 
-    // 1. Insert Rating Record
+    // 1. Validate that the doctor exists and belongs to the specified clinic
+    const { data: doctor, error: docErr } = await queryClient
+      .from('doctors')
+      .select('id, clinic_id')
+      .eq('id', doctorId)
+      .single();
+
+    if (docErr || !doctor) {
+      return NextResponse.json(
+        { success: false, error: 'Doctor not found' },
+        { status: 404 }
+      );
+    }
+
+    if (doctor.clinic_id !== clinicId) {
+      return NextResponse.json(
+        { success: false, error: 'Doctor does not belong to the specified clinic' },
+        { status: 400 }
+      );
+    }
+
+    // 2. Validate that the patient has had a completed visit/token with this doctor
+    const { data: completedVisit, error: visitErr } = await queryClient
+      .from('tokens')
+      .select('id')
+      .eq('doctor_id', doctorId)
+      .eq('patient_id', targetPatientId)
+      .eq('status', 'completed')
+      .limit(1)
+      .maybeSingle();
+
+    if (visitErr || !completedVisit) {
+      return NextResponse.json(
+        { success: false, error: 'You can only rate a doctor after a completed consultation.' },
+        { status: 403 }
+      );
+    }
+
+    // 3. Insert Rating Record
     const { data: rating, error: insertErr } = await queryClient
       .from('ratings')
       .insert([

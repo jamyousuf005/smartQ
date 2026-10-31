@@ -2,7 +2,7 @@ import express from 'express';
 import { createAdminClient, requireAuth, requireAdmin, optionalAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { queueControlSchema } from '../schemas.js';
-import { format12HourTime, getLocalDate, getLocalTimeParts } from '../utils/time.js';
+import { format12HourTime, getLocalDate, getLocalTimeParts, to24HourTime, isShiftCurrentlyActive } from '../utils/time.js';
 
 export const queueRouter = express.Router();
 
@@ -51,7 +51,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     // 2. Fetch or create active Queue row for doctor today
     let { data: queue } = await queryClient
       .from('queues')
-      .select('id, is_paused, is_active, updated_at')
+      .select('id, current_token_id, is_paused, is_active, updated_at')
       .eq('doctor_id', doctorId)
       .eq('date', today)
       .single();
@@ -79,46 +79,73 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     }
 
     const restrictedActions = ['start-queue', 'pause-queue', 'next-patient', 'skip-patient'];
+    let isShiftEnded = false;
+
     if (restrictedActions.includes(action)) {
       const { currentHours, currentMinutes } = getLocalTimeParts(timeZone);
+      const currentTotal = currentHours * 60 + currentMinutes;
 
-      if (doctor.start_time) {
-        const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
-        if (currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes)) {
-          return res.status(400).json({ 
-            success: false, 
-            error: `Shift has not started yet.` 
-          });
-        }
+      const parsedStart = to24HourTime(doctor.start_time);
+      const parsedEnd = to24HourTime(doctor.end_time);
+
+      let startTotal = null;
+      let endTotal = null;
+      if (parsedStart && parsedStart.includes(':')) {
+        const [sh, sm] = parsedStart.split(':').map(Number);
+        startTotal = sh * 60 + (sm || 0);
+      }
+      if (parsedEnd && parsedEnd.includes(':')) {
+        const [eh, em] = parsedEnd.split(':').map(Number);
+        endTotal = eh * 60 + (em || 0);
       }
 
-      if (doctor.end_time) {
-        const [endHours, endMinutes] = doctor.end_time.split(':').map(Number);
-        
-        // Handle overnight shifts (e.g. 10 PM to 2 AM)
-        const isOvernight = doctor.start_time && (
-          parseInt(doctor.start_time.split(':')[0]) > endHours
-        );
-
+      if (startTotal !== null && endTotal !== null) {
+        const isOvernight = startTotal > endTotal;
         if (!isOvernight) {
-          if (currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes)) {
+          // Regular day shift (e.g. 09:00 - 17:00)
+          if (currentTotal < startTotal) {
             return res.status(400).json({ 
               success: false, 
-              error: `Shift has already ended.` 
+              error: `Shift has not started yet.` 
             });
+          }
+          if (currentTotal > endTotal) {
+            isShiftEnded = true;
           }
         } else {
-          // Overnight shift logic: if we are before start time AND after end time, block it.
-          const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
-          const isBeforeStart = currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes);
-          const isAfterEnd = currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes);
-          
-          if (isBeforeStart && isAfterEnd) {
-             return res.status(400).json({ 
-              success: false, 
-              error: `Outside of working hours.` 
-            });
+          // Overnight shift (e.g. 22:00 - 02:00)
+          // Active if currentTotal >= startTotal OR currentTotal <= endTotal
+          // Non-active (gap) is currentTotal > endTotal && currentTotal < startTotal
+          if (currentTotal > endTotal && currentTotal < startTotal) {
+            // Shift ended at 02:00, not starting until 22:00
+            // Closer to start or ended? Typically between end & start it is after shift ended.
+            isShiftEnded = true;
           }
+        }
+      } else if (startTotal !== null && currentTotal < startTotal) {
+        return res.status(400).json({ 
+          success: false, 
+          error: `Shift has not started yet.` 
+        });
+      } else if (endTotal !== null && currentTotal > endTotal) {
+        isShiftEnded = true;
+      }
+
+      // Check if an active consultation is currently in progress
+      const isCurrentlyServing = Boolean(queue.current_token_id);
+
+      if (isShiftEnded) {
+        // If shift ended but a consultation is currently in progress, ALLOW completing/wrapping up!
+        // But do NOT allow calling any new waiting patients or starting queues after hours.
+        if (action === 'next-patient' && isCurrentlyServing) {
+          // Proceed into action execution to complete the current token and close the queue
+        } else {
+          return res.status(400).json({ 
+            success: false, 
+            error: isCurrentlyServing 
+              ? `Shift has ended. Please finish the ongoing consultation.` 
+              : `Shift has already ended for today.` 
+          });
         }
       }
     }
@@ -194,69 +221,96 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
           .from('tokens')
           .update({ status: 'skipped', updated_at: new Date().toISOString() })
           .eq('id', targetTokenId)
+          .eq('doctor_id', doctorId)
+          .eq('clinic_id', clinicId)
           .select()
-          .single();
+          .maybeSingle();
         updatedToken = skipped;
-        message = `Token #${skipped?.token_number || ''} marked as SKIPPED`;
+        message = skipped ? `Token #${skipped.token_number} marked as SKIPPED` : 'Token not found in this doctor queue';
       } else {
         message = 'No active waiting token to skip';
       }
     }
 
     if (action === 'next-patient') {
-      await queryClient
-        .from('tokens')
-        .update({ status: 'completed', updated_at: new Date().toISOString() })
-        .eq('doctor_id', doctorId)
-        .eq('status', 'in_progress')
-        .eq('appointment_date', today);
-
-      const { data: nextToken } = await queryClient
-        .from('tokens')
-        .select('*, profiles(name, phone)')
-        .eq('doctor_id', doctorId)
-        .eq('status', 'waiting')
-        .eq('appointment_date', today)
-        .order('token_number', { ascending: true })
-        .limit(1)
-        .single();
-
-      if (nextToken) {
-        const { data: inProgress } = await queryClient
+      // Complete specifically the current active token if one is being served
+      if (queue.current_token_id) {
+        await queryClient
           .from('tokens')
-          .update({ status: 'in_progress', updated_at: new Date().toISOString() })
-          .eq('id', nextToken.id)
-          .select()
+          .update({ status: 'completed', updated_at: new Date().toISOString() })
+          .eq('id', queue.current_token_id)
+          .eq('status', 'in_progress');
+      } else {
+        // Fallback: If current_token_id wasn't set, complete at most one in_progress token
+        const { data: activeToken } = await queryClient
+          .from('tokens')
+          .select('id')
+          .eq('doctor_id', doctorId)
+          .eq('status', 'in_progress')
+          .eq('appointment_date', today)
+          .limit(1)
+          .maybeSingle();
+
+        if (activeToken) {
+          await queryClient
+            .from('tokens')
+            .update({ status: 'completed', updated_at: new Date().toISOString() })
+            .eq('id', activeToken.id);
+        }
+      }
+
+      // If shift has ended, do NOT pull in any new waiting patients (Zero Accidental Overtime)
+      // Cleanly complete the ongoing consultation and close the queue for today.
+      if (isShiftEnded) {
+        await queryClient
+          .from('queues')
+          .update({ current_token_id: null, is_active: false, updated_at: new Date().toISOString() })
+          .eq('id', queue.id);
+        message = `Consultation completed for ${doctor.name}. Doctor's shift has ended for today.`;
+      } else {
+        const { data: nextToken } = await queryClient
+          .from('tokens')
+          .select('*, profiles(name, phone)')
+          .eq('doctor_id', doctorId)
+          .eq('status', 'waiting')
+          .eq('appointment_date', today)
+          .order('token_number', { ascending: true })
+          .limit(1)
           .single();
 
-        await queryClient
-          .from('queues')
-          .update({ current_token_id: nextToken.id, updated_at: new Date().toISOString() })
-          .eq('id', queue.id);
+        if (nextToken) {
+          const { data: inProgress } = await queryClient
+            .from('tokens')
+            .update({ status: 'in_progress', updated_at: new Date().toISOString() })
+            .eq('id', nextToken.id)
+            .select()
+            .single();
 
-        updatedToken = inProgress;
-        const patientName = nextToken.walk_in_patient_name || nextToken.profiles?.name || 'Patient';
-        message = `Now serving Token #${nextToken.token_number} (${patientName})!`;
+          await queryClient
+            .from('queues')
+            .update({ current_token_id: nextToken.id, updated_at: new Date().toISOString() })
+            .eq('id', queue.id);
 
-        io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', {
-          tokenId: nextToken.id,
-          tokenNumber: nextToken.token_number,
-          patientName,
-          doctorName: doctor.name,
-        });
-        io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', {
-          tokenId: nextToken.id,
-          tokenNumber: nextToken.token_number,
-          patientName,
-          doctorName: doctor.name,
-        });
-        console.log(`📢 Emitted 'TOKEN_CALLED' to room 'doctor:${doctorId}' and 'clinic:${clinicId}'`);
-      } else {
-        await queryClient
-          .from('queues')
-          .update({ current_token_id: null, updated_at: new Date().toISOString() })
-          .eq('id', queue.id);
-        message = `All queued patients completed for ${doctor.name}! Queue is empty.`;
+          updatedToken = inProgress;
+          const patientName = nextToken.walk_in_patient_name || nextToken.profiles?.name || 'Patient';
+          message = `Now serving Token #${nextToken.token_number}`;
+
+          io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', {
+            tokenNumber: nextToken.token_number,
+            doctorName: doctor.name,
+          });
+          io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', {
+            tokenNumber: nextToken.token_number,
+            doctorName: doctor.name,
+          });
+          console.log(`📢 Emitted 'TOKEN_CALLED' to room 'doctor:${doctorId}' and 'clinic:${clinicId}'`);
+        } else {
+          await queryClient
+            .from('queues')
+            .update({ current_token_id: null, updated_at: new Date().toISOString() })
+            .eq('id', queue.id);
+          message = `All queued patients completed for ${doctor.name}! Queue is empty.`;
+        }
       }
     }
 
@@ -269,7 +323,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
 
     const { data: currentToken } = await queryClient
       .from('tokens')
-      .select('token_number, walk_in_patient_name, status, profiles(name)')
+      .select('id, token_number, walk_in_patient_name, status, profiles(name)')
       .eq('doctor_id', doctorId)
       .in('status', ['in_progress', 'waiting'])
       .eq('appointment_date', today)
@@ -279,27 +333,42 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
 
     const currentTokenPatientName = currentToken?.walk_in_patient_name || (currentToken?.profiles)?.name || null;
 
-    const queueState = {
+    const sanitizedUpdatedToken = updatedToken ? {
+      id: updatedToken.id,
+      tokenNumber: updatedToken.token_number,
+      status: updatedToken.status,
+      doctorId: updatedToken.doctor_id,
+      clinicId: updatedToken.clinic_id,
+      estimatedTime: updatedToken.estimated_time,
+      appointmentDate: updatedToken.appointment_date,
+    } : null;
+
+    const publicQueueState = {
       doctorId,
       doctorName: doctor.name,
       clinicId,
       actionExecuted: action,
       message,
       currentTokenNumber: currentToken?.token_number || null,
-      currentTokenPatientName,
       tokensRemaining: remainingWaiting || 0,
+      updatedToken: sanitizedUpdatedToken,
+    };
+
+    const privateQueueState = {
+      ...publicQueueState,
+      currentTokenPatientName,
       updatedToken,
     };
 
-    io.to(`doctor:${doctorId}`).emit('queue:updated', queueState);
-    io.to(`clinic:${clinicId}`).emit('queue:updated', queueState);
-    if (updatedToken) {
-      io.to(`token:${updatedToken.id}`).emit('token:updated', queueState);
-      io.to(`token:${updatedToken.id}`).emit('queue:updated', queueState);
+    io.to(`doctor:${doctorId}`).emit('queue:updated', publicQueueState);
+    io.to(`clinic:${clinicId}`).emit('queue:updated', publicQueueState);
+    if (updatedToken?.id) {
+      io.to(`token:${updatedToken.id}`).emit('token:updated', privateQueueState);
+      io.to(`token:${updatedToken.id}`).emit('queue:updated', privateQueueState);
     }
-    if (currentToken) {
-      io.to(`token:${currentToken.id}`).emit('token:updated', queueState);
-      io.to(`token:${currentToken.id}`).emit('queue:updated', queueState);
+    if (currentToken?.id) {
+      io.to(`token:${currentToken.id}`).emit('token:updated', privateQueueState);
+      io.to(`token:${currentToken.id}`).emit('queue:updated', privateQueueState);
     }
     console.log(`📢 Emitted 'queue:updated' to rooms doctor:${doctorId}, clinic:${clinicId}, and active token rooms`);
 
@@ -318,10 +387,10 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     }
 
     if (srsEvent) {
-      io.to(`doctor:${doctorId}`).emit(srsEvent, queueState);
-      io.to(`clinic:${clinicId}`).emit(srsEvent, queueState);
-      if (updatedToken) io.to(`token:${updatedToken.id}`).emit(srsEvent, queueState);
-      if (currentToken) io.to(`token:${currentToken.id}`).emit(srsEvent, queueState);
+      io.to(`doctor:${doctorId}`).emit(srsEvent, publicQueueState);
+      io.to(`clinic:${clinicId}`).emit(srsEvent, publicQueueState);
+      if (updatedToken?.id) io.to(`token:${updatedToken.id}`).emit(srsEvent, privateQueueState);
+      if (currentToken?.id) io.to(`token:${currentToken.id}`).emit(srsEvent, privateQueueState);
       console.log(`📢 Emitted SRS Event '${srsEvent}' to rooms doctor:${doctorId} and clinic:${clinicId}`);
     }
 
@@ -334,7 +403,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
       await redisClient.del(...keysToDelete).catch(err => console.error('Redis invalidation error:', err));
     }
 
-    return res.json({ success: true, data: queueState });
+    return res.json({ success: true, data: privateQueueState });
   } catch (err) {
     console.error('Error executing queue control:', err);
     return res.status(500).json({ success: false, error: err.message || 'Failed to execute queue control' });
@@ -492,13 +561,14 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
         doctorImage: doctor.image || '',
         image: doctor.image || '',
         clinicId: doctor.clinic_id,
-        isAvailable: doctor.is_available,
+        isAvailable: Boolean(doctor.is_available && isScheduled),
+        isScheduled,
         startTime: format12HourTime(doctor.start_time),
         endTime: format12HourTime(doctor.end_time),
         isQueueActive: queue?.is_active ?? true,
         isQueuePaused: queue?.is_paused ?? false,
         currentTokenNumber: currentToken?.token_number || null,
-        currentTokenPatientName: currentToken ? (currentToken.walk_in_patient_name || currentToken.profiles?.name || 'Patient') : null,
+        currentTokenPatientName: userId ? (currentToken?.walk_in_patient_name || currentToken?.profiles?.name || 'Patient') : null,
         activeTokenId: patientToken?.id || null, // the logged-in patient's active token
         nextTokenNumber,
         dailyTokenCap,

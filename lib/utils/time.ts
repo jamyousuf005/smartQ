@@ -133,3 +133,57 @@ export function getClinicTimeParts(
     return { currentHours: date.getHours(), currentMinutes: date.getMinutes() };
   }
 }
+
+/**
+ * Checks whether a given date (defaults to today in clinic timezone) is a working day for the doctor.
+ */
+export function isDoctorWorkingOnDate(
+  workingDays: string[] | null | undefined,
+  date: Date = new Date(),
+  timeZone: string = DEFAULT_CLINIC_TIMEZONE
+): boolean {
+  if (!workingDays || !Array.isArray(workingDays) || workingDays.length === 0) {
+    return false; // Doctors with no working days configured have no active schedule
+  }
+
+  const shortDay = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+  }).format(date); // e.g. "Mon", "Tue", "Wed"
+
+  const workingDaysLower = JSON.stringify(workingDays).toLowerCase();
+  return workingDaysLower.includes(shortDay.toLowerCase());
+}
+
+/**
+ * Checks whether the current time falls within the doctor's working shift hours.
+ */
+export function isShiftCurrentlyActive(
+  startTime: string | null | undefined,
+  endTime: string | null | undefined,
+  timeZone: string = DEFAULT_CLINIC_TIMEZONE,
+  date: Date = new Date()
+): boolean {
+  if (!startTime || !endTime) return true;
+
+  const parsedStart = to24HourTime(startTime);
+  const parsedEnd = to24HourTime(endTime);
+  if (!parsedStart || !parsedEnd) return true;
+
+  const { currentHours, currentMinutes } = getClinicTimeParts(date, timeZone);
+  const currentTotal = currentHours * 60 + currentMinutes;
+
+  const [startH, startM] = parsedStart.split(':').map(Number);
+  const startTotal = startH * 60 + (startM || 0);
+
+  const [endH, endM] = parsedEnd.split(':').map(Number);
+  const endTotal = endH * 60 + (endM || 0);
+
+  const isOvernight = startTotal > endTotal;
+
+  if (!isOvernight) {
+    return currentTotal >= startTotal && currentTotal <= endTotal;
+  } else {
+    return currentTotal >= startTotal || currentTotal <= endTotal;
+  }
+}

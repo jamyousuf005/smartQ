@@ -19,7 +19,7 @@ import { AddDoctorDialog } from './AddDoctorDialog';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
-import { format12HourTime as formatTime12h } from '@/lib/utils/time';
+import { format12HourTime as formatTime12h, isDoctorWorkingOnDate } from '@/lib/utils/time';
 
 export function DoctorManagement() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -56,7 +56,10 @@ export function DoctorManagement() {
   const avgRating = ratedDoctors.length > 0
     ? (ratedDoctors.reduce((sum, d) => sum + Number(d.rating), 0) / ratedDoctors.length).toFixed(1)
     : '0.0';
-  const activeTodayCount = doctors.filter(d => d.is_available !== false).length;
+  const activeTodayCount = doctors.filter(d => {
+    const isWorkingDay = isDoctorWorkingOnDate(d.workingDays || d.working_days);
+    return isWorkingDay && d.is_available !== false;
+  }).length;
 
   const handleDelete = async (doctorId: string) => {
     if (confirm('Are you sure you want to delete this doctor?')) {
@@ -265,7 +268,11 @@ export function DoctorManagement() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {filteredDoctors.map((doctor, index) => (
+        {filteredDoctors.map((doctor, index) => {
+          const isWorkingDay = isDoctorWorkingOnDate(doctor.workingDays || doctor.working_days);
+          const effectiveAvailable = isWorkingDay && doctor.is_available !== false;
+
+          return (
           <motion.div
             key={doctor.id || doctor._id || index}
             initial={{ opacity: 0, y: 20 }}
@@ -286,12 +293,13 @@ export function DoctorManagement() {
                   <div className="flex justify-between items-start mb-1">
                     <h3 className="text-lg text-gray-900 font-bold">{doctor.name}</h3>
                     <Button
-                      variant={doctor.is_available === false ? "destructive" : "outline"}
+                      variant={!effectiveAvailable ? "destructive" : "outline"}
                       size="sm"
-                      className={`h-7 px-3 text-xs rounded-full ${doctor.is_available !== false ? "border-green-500 text-green-600 hover:bg-green-50 hover:text-green-700" : ""}`}
+                      className={`h-7 px-3 text-xs rounded-full ${effectiveAvailable ? "border-green-500 text-green-600 hover:bg-green-50 hover:text-green-700" : ""}`}
                       onClick={() => handleAvailabilityToggle(doctor.id || doctor._id, doctor.is_available !== false)}
+                      title={!isWorkingDay ? "Doctor does not work today (Off Day)" : undefined}
                     >
-                      {doctor.is_available === false ? 'Unavailable' : 'Available'}
+                      {!isWorkingDay ? 'Off Today' : (doctor.is_available === false ? 'Unavailable' : 'Available')}
                     </Button>
                   </div>
                   <p className="text-sm text-gray-600 mb-2">{doctor.qualification}</p>
@@ -369,7 +377,8 @@ export function DoctorManagement() {
               </div>
             </Card>
           </motion.div>
-        ))}
+          );
+        })}
       </div>
       )}
 

@@ -20,7 +20,7 @@ doctorsRouter.patch('/:id/availability', requireAuth, async (req, res) => {
     let clinicId;
     if (user) {
       const { data: profile } = await queryClient.from('profiles').select('clinic_id, role').eq('id', user.id).single();
-      if (!profile || profile.role !== 'admin') {
+      if (!profile || profile.role !== 'admin' || !profile.clinic_id) {
         return res.status(403).json({ success: false, error: 'Unauthorized: Only clinic administrators can update doctor availability' });
       }
       clinicId = profile.clinic_id;
@@ -32,6 +32,7 @@ doctorsRouter.patch('/:id/availability', requireAuth, async (req, res) => {
       .from('doctors')
       .update({ is_available: isAvailable, updated_at: new Date().toISOString() })
       .eq('id', doctorId)
+      .eq('clinic_id', clinicId)
       .select()
       .single();
 

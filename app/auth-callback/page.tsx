@@ -65,13 +65,15 @@ export default function AuthCallback() {
           }
 
           // In Development: Print the JWT token to the Next.js server terminal for Swagger testing
-          try {
-            await fetch('/api/dev/log-token', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ token: session.access_token, email: user.email })
-            });
-          } catch (e) {}
+          if (process.env.NODE_ENV !== 'production') {
+            try {
+              await fetch('/api/dev/log-token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: session.access_token, email: user.email })
+              });
+            } catch (e) {}
+          }
 
           // Event 2: Fetching User Record from Supabase 'profiles' table
           setLoadingState({
