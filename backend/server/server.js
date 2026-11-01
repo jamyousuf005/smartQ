@@ -2,7 +2,21 @@ import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
-import 'dotenv/config';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+// Authoritatively load the single root .env.local file (located 2 levels up in clerk-nextjs)
+dotenv.config({
+  path: [
+    path.resolve(__dirname, '../../.env.local'),
+    path.resolve(__dirname, '../.env'),
+    path.resolve(__dirname, '.env')
+  ]
+});
+
 import { createAdapter } from '@socket.io/redis-adapter';
 import Redis from 'ioredis';
 

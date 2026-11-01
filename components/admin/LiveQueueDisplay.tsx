@@ -53,6 +53,8 @@ export function LiveQueueDisplay() {
   const [liveTokens, setLiveTokens] = useState<any[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const isViewingToday = dateStr === todayStr;
 
   // Queue Management States
   const [expandedDoctorId, setExpandedDoctorId] = useState<string | null>(null);
@@ -187,8 +189,8 @@ export function LiveQueueDisplay() {
       } else {
         toast.error(json.error || 'Failed to add walk-in patient');
       }
-    } catch (err) {
-      toast.error('Error adding walk-in patient');
+    } catch (err: any) {
+      toast.error(err?.message || 'Network error: Unable to add walk-in patient. Please check your connection.');
     } finally {
       setIsAddingWalkIn(false);
     }
@@ -220,10 +222,10 @@ export function LiveQueueDisplay() {
         toast.success(json.data.message);
         fetchLiveData();
       } else {
-        toast.error(json.error || 'Failed to advance queue');
+        toast.error(json.error || 'Failed to call next patient. Shift may have ended or queue is paused.');
       }
-    } catch (err) {
-      toast.error('Error advancing queue');
+    } catch (err: any) {
+      toast.error(err?.message || 'Network error: Unable to advance queue. Please check your connection.');
     } finally {
       setIsProcessing(false);
       setProcessingAction(null);
@@ -257,10 +259,10 @@ export function LiveQueueDisplay() {
         toast.info(json.data.message);
         fetchLiveData();
       } else {
-        toast.error(json.error || 'Failed to skip patient');
+        toast.error(json.error || 'Unable to skip patient. No active waiting token found.');
       }
-    } catch (err) {
-      toast.error('Error skipping patient');
+    } catch (err: any) {
+      toast.error(err?.message || 'Network error: Unable to skip patient. Please check your connection.');
     } finally {
       setIsProcessing(false);
       setProcessingAction(null);
@@ -302,8 +304,8 @@ export function LiveQueueDisplay() {
         });
         fetchLiveData();
       }
-    } catch (err) {
-      toast.error('Error toggling queue pause state');
+    } catch (err: any) {
+      toast.error(err?.message || 'Network error: Unable to toggle queue pause status.');
     } finally {
       setIsProcessing(false);
       setProcessingAction(null);
@@ -329,10 +331,10 @@ export function LiveQueueDisplay() {
         toast.success(json.message || `Token #${tokenNumber} removed successfully`);
         fetchLiveData();
       } else {
-        toast.error(json.error || 'Failed to remove token');
+        toast.error(json.error || `Failed to remove Token #${tokenNumber}. Please try again.`);
       }
-    } catch (err) {
-      toast.error('Error removing token');
+    } catch (err: any) {
+      toast.error(err?.message || `Network error: Unable to remove Token #${tokenNumber}.`);
     }
   };
 
@@ -406,7 +408,11 @@ export function LiveQueueDisplay() {
             </Popover>
             <Dialog open={isWalkInModalOpen} onOpenChange={setIsWalkInModalOpen}>
               <DialogTrigger asChild>
-                <Button className="bg-white text-teal-700 hover:bg-slate-100 shadow-md gap-2 rounded-xl border-0">
+                <Button 
+                  disabled={!isViewingToday}
+                  title={!isViewingToday ? "Walk-ins can only be issued for today's live queue" : undefined}
+                  className="bg-white text-teal-700 hover:bg-slate-100 shadow-md gap-2 rounded-xl border-0 disabled:opacity-50"
+                >
                   <UserPlus className="w-4 h-4" />
                   Add Walk-in
                 </Button>
@@ -582,40 +588,46 @@ export function LiveQueueDisplay() {
                       )}
                     </AnimatePresence>
 
-                    {/* Inline Controls */}
-                    <div className="flex flex-wrap items-center justify-between mt-6 gap-2">
-                      <div className="flex gap-2">
+                    {/* Inline Controls (Only active for today's live shift) */}
+                    {isViewingToday ? (
+                      <div className="flex flex-wrap items-center justify-between mt-6 gap-2">
+                        <div className="flex gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isProcessing || !queue.currentToken}
+                            onClick={() => handleSkipPatient(queue.doctorId, queue.activeTokenId || undefined)}
+                            className="border-orange-200 text-orange-600 hover:bg-orange-50"
+                          >
+                            {processingAction === `skip-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <SkipForward className="w-4 h-4 mr-2" />}
+                            Skip
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={isProcessing || (!queue.currentToken && queue.totalWaiting === 0)}
+                            onClick={() => handleNextPatient(queue.doctorId)}
+                            className="bg-teal-600 hover:bg-teal-700 text-white"
+                          >
+                            {processingAction === `next-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
+                            {queue.currentToken ? 'Complete & Next' : 'Call Next Patient'}
+                          </Button>
+                        </div>
                         <Button
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
-                          disabled={isProcessing || !queue.currentToken}
-                          onClick={() => handleSkipPatient(queue.doctorId, queue.activeTokenId || undefined)}
-                          className="border-orange-200 text-orange-600 hover:bg-orange-50"
+                          disabled={isProcessing}
+                          onClick={() => handleTogglePause(queue.doctorId)}
+                          className={isPaused ? "text-teal-600" : "text-orange-600"}
                         >
-                          {processingAction === `skip-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <SkipForward className="w-4 h-4 mr-2" />}
-                          Skip
-                        </Button>
-                        <Button
-                          size="sm"
-                          disabled={isProcessing || (!queue.currentToken && queue.totalWaiting === 0)}
-                          onClick={() => handleNextPatient(queue.doctorId)}
-                          className="bg-teal-600 hover:bg-teal-700 text-white"
-                        >
-                          {processingAction === `next-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
-                          {queue.currentToken ? 'Complete & Next' : 'Call Next Patient'}
+                          {processingAction === `pause-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : isPaused ? <Play className="w-4 h-4 mr-1" /> : <Pause className="w-4 h-4 mr-1" />}
+                          {isPaused ? 'Resume' : 'Pause'}
                         </Button>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={isProcessing}
-                        onClick={() => handleTogglePause(queue.doctorId)}
-                        className={isPaused ? "text-teal-600" : "text-orange-600"}
-                      >
-                        {processingAction === `pause-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : isPaused ? <Play className="w-4 h-4 mr-1" /> : <Pause className="w-4 h-4 mr-1" />}
-                        {isPaused ? 'Resume' : 'Pause'}
-                      </Button>
-                    </div>
+                    ) : (
+                      <div className="mt-6 py-2 px-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500 text-center">
+                        Viewing roster for {format(selectedDate, "PPP")}. Live queue controls are disabled for non-current dates.
+                      </div>
+                    )}
                   </div>
 
                   {/* Expandable Pending Queue */}

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { createClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
-import { getClinicDate, getClinicTimeParts } from '@/lib/utils/time';
+import { getClinicDate, format12HourTime } from '@/lib/utils/time';
 
 export async function PATCH(
   request: Request,
@@ -58,18 +58,6 @@ export async function PATCH(
         { success: false, error: 'Unauthorized: Doctor does not belong to your clinic' },
         { status: 403 }
       );
-    }
-
-    if (doctorInfo.start_time) {
-      const { currentHours, currentMinutes } = getClinicTimeParts();
-      const [startHours, startMinutes] = doctorInfo.start_time.split(':').map(Number);
-      
-      if (currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes)) {
-        return NextResponse.json(
-          { success: false, error: `Cannot change availability (start/pause queue) before doctor's start time (${doctorInfo.start_time})` },
-          { status: 400 }
-        );
-      }
     }
 
     // 2. Update the doctor's availability

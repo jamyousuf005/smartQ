@@ -62,7 +62,7 @@ export async function GET(
     const supabase = createAdminClient();
     const { data: doctor, error } = await supabase
       .from('doctors')
-      .select('working_days, max_tokens_per_day, is_available')
+      .select('clinic_id, working_days, max_tokens_per_day, is_available, clinics(working_days)')
       .eq('id', doctorId)
       .single();
 
@@ -74,8 +74,27 @@ export async function GET(
       return NextResponse.json({ success: true, data: [] });
     }
 
-    const workingDays = doctor.working_days || [];
+    const doctorWorkingDays = doctor.working_days || [];
+    const clinicWorkingDays = (doctor.clinics as any)?.working_days || [];
     const maxTokens = doctor.max_tokens_per_day || 0;
+
+    // Fetch all planned clinic closures & doctor leaves within the next 30 days
+    const { data: leaves } = await supabase
+      .from('clinic_leaves')
+      .select('date')
+      .eq('clinic_id', doctor.clinic_id)
+      .or(`doctor_id.is.null,doctor_id.eq.${doctorId}`);
+
+    const leaveDates = new Set((leaves || []).map((l: any) => l.date));
+
+    // Fetch any queues explicitly paused or marked inactive for future dates
+    const { data: pausedQueues } = await supabase
+      .from('queues')
+      .select('date')
+      .eq('doctor_id', doctorId)
+      .or('is_paused.eq.true,is_active.eq.false');
+
+    const pausedDates = new Set((pausedQueues || []).map((q: any) => q.date));
 
     const availableDates = [];
     const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -89,13 +108,21 @@ export async function GET(
       const candidateDate = new Date(now.getTime() + daysChecked * 24 * 60 * 60 * 1000);
       const targetDateStr = getClinicDate(candidateDate, DEFAULT_CLINIC_TIMEZONE);
 
+      // 1. Skip if clinic or doctor is on leave/closed on this date
+      if (leaveDates.has(targetDateStr) || pausedDates.has(targetDateStr)) {
+        continue;
+      }
+
       // Determine day-of-week corresponding accurately to targetDateStr
       const [y, m, d] = targetDateStr.split('-').map(Number);
       const targetUtc = new Date(Date.UTC(y, m - 1, d));
       const dayName = dbDaysOfWeek[targetUtc.getUTCDay()];
       
-      // Check if it's a working day
-      if (workingDays.includes(dayName)) {
+      // 2. Check both doctor working days AND clinic operating days
+      const isDoctorWorking = doctorWorkingDays.includes(dayName);
+      const isClinicOpen = clinicWorkingDays.length === 0 || clinicWorkingDays.includes(dayName);
+
+      if (isDoctorWorking && isClinicOpen) {
         // Count active tokens booked for this day (excluding cancelled tokens)
         const { count, error: countError } = await supabase
           .from('tokens')

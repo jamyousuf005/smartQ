@@ -187,3 +187,37 @@ export function isShiftCurrentlyActive(
     return currentTotal >= startTotal || currentTotal <= endTotal;
   }
 }
+
+/**
+ * Computes scheduled time slot for a given date and sequential token number based on doctor shift start_time and service duration.
+ */
+export function computeScheduledSlotTime(
+  dateStr: string,
+  tokenNumber: number,
+  startTime: string | null | undefined,
+  avgDurationMinutes: number = 15
+) {
+  if (!dateStr || !startTime) return null;
+
+  const parsedStart = to24HourTime(startTime);
+  if (!parsedStart || !parsedStart.includes(':')) return null;
+
+  const [startH, startM] = parsedStart.split(':').map(Number);
+  const offsetMinutes = Math.max(0, (tokenNumber - 1) * (avgDurationMinutes || 15));
+  
+  const totalStartMinutes = startH * 60 + (startM || 0) + offsetMinutes;
+  const slotHours = Math.floor(totalStartMinutes / 60) % 24;
+  const slotMinutes = totalStartMinutes % 60;
+
+  const hh = String(slotHours).padStart(2, '0');
+  const mm = String(slotMinutes).padStart(2, '0');
+
+  const isoSlot = `${dateStr}T${hh}:${mm}:00.000Z`;
+  const formatted12h = format12HourTime(`${hh}:${mm}`);
+
+  return {
+    isoSlot,
+    formatted12h,
+    totalMinutes: totalStartMinutes
+  };
+}

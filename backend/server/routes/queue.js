@@ -27,10 +27,20 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
 
     const queryClient = createAdminClient();
 
-    // Determine today in the local clinic/client timezone, or use the explicit appointmentDate from the active dashboard
-    const today = appointmentDate || getLocalDate(timeZone);
-    const startOfDay = `${today}T00:00:00.000Z`;
-    const endOfDay = `${today}T23:59:59.999Z`;
+    // Determine today in the local clinic/client timezone
+    const today = getLocalDate(timeZone);
+
+    // Live execution actions (next-patient, skip-patient, start-queue) are strictly for today's live shift
+    const liveExecutionActions = ['next-patient', 'skip-patient', 'start-queue'];
+    if (appointmentDate && appointmentDate !== today && liveExecutionActions.includes(action)) {
+      return res.status(400).json({
+        success: false,
+        error: `Live queue controls cannot be operated on ${appointmentDate}. Actions can only be performed on today's active shift (${today}).`
+      });
+    }
+
+    const queueDate = appointmentDate || today;
+    const isTargetingToday = queueDate === today;
 
     // 1. Fetch Doctor details
     const { data: doctor } = await queryClient
@@ -48,30 +58,10 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Unauthorized: Doctor does not belong to your clinic' });
     }
 
-    // 2. Fetch or create active Queue row for doctor today
-    let { data: queue } = await queryClient
-      .from('queues')
-      .select('id, current_token_id, is_paused, is_active, updated_at')
-      .eq('doctor_id', doctorId)
-      .eq('date', today)
-      .single();
+    let queue = null;
 
-    if (!queue) {
-      const { data: newQueue } = await queryClient
-        .from('queues')
-        .insert([{
-          clinic_id: clinicId,
-          doctor_id: doctorId,
-          is_active: true,
-          is_paused: false,
-          date: today,
-        }])
-        .select()
-        .single();
-      queue = newQueue;
-    }
-
-    if (doctor.is_available === false) {
+    // Doctor availability only blocks today's live queue execution actions
+    if (isTargetingToday && doctor.is_available === false && action !== 'pause-queue') {
       return res.status(400).json({ 
         success: false, 
         error: `Doctor is currently unavailable.` 
@@ -81,7 +71,8 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     const restrictedActions = ['start-queue', 'pause-queue', 'next-patient', 'skip-patient'];
     let isShiftEnded = false;
 
-    if (restrictedActions.includes(action)) {
+    // Shift boundary checks only apply to today's current wall-clock execution
+    if (isTargetingToday && restrictedActions.includes(action)) {
       const { currentHours, currentMinutes } = getLocalTimeParts(timeZone);
       const currentTotal = currentHours * 60 + currentMinutes;
 
@@ -131,6 +122,30 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
         isShiftEnded = true;
       }
 
+      // 2. Fetch or create active Queue row for doctor on the target date
+      let { data: queueRow } = await queryClient
+        .from('queues')
+        .select('id, current_token_id, is_paused, is_active, updated_at')
+        .eq('doctor_id', doctorId)
+        .eq('date', queueDate)
+        .single();
+
+      if (!queueRow) {
+        const { data: newQueue } = await queryClient
+          .from('queues')
+          .insert([{
+            clinic_id: clinicId,
+            doctor_id: doctorId,
+            is_active: true,
+            is_paused: false,
+            date: queueDate,
+          }])
+          .select()
+          .single();
+        queueRow = newQueue;
+      }
+      queue = queueRow;
+
       // Check if an active consultation is currently in progress
       const isCurrentlyServing = Boolean(queue.current_token_id);
 
@@ -148,6 +163,32 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
           });
         }
       }
+    }
+
+    // Ensure queue row is loaded for non-restricted actions (e.g. resume-queue)
+    if (!queue) {
+      let { data: queueRow } = await queryClient
+        .from('queues')
+        .select('id, current_token_id, is_paused, is_active, updated_at')
+        .eq('doctor_id', doctorId)
+        .eq('date', queueDate)
+        .single();
+
+      if (!queueRow) {
+        const { data: newQueue } = await queryClient
+          .from('queues')
+          .insert([{
+            clinic_id: clinicId,
+            doctor_id: doctorId,
+            is_active: true,
+            is_paused: false,
+            date: queueDate,
+          }])
+          .select()
+          .single();
+        queueRow = newQueue;
+      }
+      queue = queueRow;
     }
 
     if (['next-patient', 'skip-patient'].includes(action) && queue.is_paused) {
@@ -223,10 +264,11 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
           .eq('id', targetTokenId)
           .eq('doctor_id', doctorId)
           .eq('clinic_id', clinicId)
+          .eq('appointment_date', queueDate)
           .select()
           .maybeSingle();
         updatedToken = skipped;
-        message = skipped ? `Token #${skipped.token_number} marked as SKIPPED` : 'Token not found in this doctor queue';
+        message = skipped ? `Token #${skipped.token_number} marked as SKIPPED` : 'Token not found in this doctor queue for today';
       } else {
         message = 'No active waiting token to skip';
       }
@@ -479,16 +521,18 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
 
     // Determine unified queue status
     let queueStatus = 'closed';
-    if (queue) {
+    if (!doctor.is_available) {
+      queueStatus = 'unavailable';
+    } else if (queue) {
       if (queue.is_paused) {
         queueStatus = 'paused';
       } else if (queue.is_active) {
-        queueStatus = 'active';
+        queueStatus = isScheduled && !isShiftEnded ? 'active' : 'closed';
       } else {
-        queueStatus = (doctor.is_available && isScheduled && !isShiftEnded) ? 'open' : 'closed';
+        queueStatus = (isScheduled && !isShiftEnded) ? 'open' : 'closed';
       }
     } else {
-      queueStatus = (doctor.is_available && isScheduled && !isShiftEnded) ? 'open' : 'closed';
+      queueStatus = (isScheduled && !isShiftEnded) ? 'open' : 'closed';
     }
 
     // Fetch all tokens for this doctor on target date

@@ -2,7 +2,7 @@ import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
-import { format12HourTime, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive } from '../utils/time.js';
+import { format12HourTime, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime } from '../utils/time.js';
 
 export const tokensRouter = express.Router();
 
@@ -11,7 +11,7 @@ const isValidUUID = (str) => {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str.trim());
 };
 
-const validateBookingDate = (targetDate, doctorWorkingDays, maxAdvanceDays = 15, timeZone) => {
+const validateBookingDate = (targetDate, doctorWorkingDays, clinicWorkingDays = [], maxAdvanceDays = 15, timeZone) => {
   if (!targetDate || typeof targetDate !== 'string') return 'Invalid date format.';
 
   const todayStr = getLocalDate(timeZone);
@@ -31,19 +31,23 @@ const validateBookingDate = (targetDate, doctorWorkingDays, maxAdvanceDays = 15,
     return `Cannot book more than ${maxAdvanceDays} days in advance.`;
   }
 
+  const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const fullDaysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const dayIndex = new Date(targetUtc).getUTCDay();
+  const targetDbDayName = dbDaysOfWeek[dayIndex];
+  const targetFullDayName = fullDaysOfWeek[dayIndex];
+
+  // 1. Check clinic operating working days
+  if (clinicWorkingDays && Array.isArray(clinicWorkingDays) && clinicWorkingDays.length > 0) {
+    const allClinicDays = JSON.stringify(clinicWorkingDays).toLowerCase();
+    if (!allClinicDays.includes(targetDbDayName.toLowerCase())) {
+      return `Clinic is closed on ${targetFullDayName}s.`;
+    }
+  }
+
+  // 2. Check doctor schedule working days
   if (doctorWorkingDays && Array.isArray(doctorWorkingDays) && doctorWorkingDays.length > 0) {
-    // The database stores 3-letter abbreviations: "Sun", "Mon", "Tue"
-    const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const fullDaysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    
-    const dayIndex = new Date(targetUtc).getUTCDay();
-    const targetDbDayName = dbDaysOfWeek[dayIndex];
-    const targetFullDayName = fullDaysOfWeek[dayIndex];
-    
-    // Convert the entire array to a single lowercase string for robust matching
     const allWorkingDaysString = JSON.stringify(doctorWorkingDays).toLowerCase();
-    
-    // Check if the 3-letter day abbreviation exists in the DB string
     if (!allWorkingDaysString.includes(targetDbDayName.toLowerCase())) {
       return `Doctor does not work on ${targetFullDayName}s.`;
     }
@@ -72,6 +76,26 @@ const bookTokenAtomically = async (queryClient, payload) => {
       const capError = new Error('Daily appointment limit reached.');
       capError.errorCode = 'TOKEN_CAP_REACHED';
       throw capError;
+    }
+    if (message.includes('CLINIC_CLOSED_ON_DAY')) {
+      const closedError = new Error('Clinic is closed on the selected date.');
+      closedError.errorCode = 'CLINIC_CLOSED';
+      throw closedError;
+    }
+    if (message.includes('DOCTOR_OR_CLINIC_ON_LEAVE')) {
+      const leaveError = new Error('Doctor or clinic is scheduled on leave/holiday for this date.');
+      leaveError.errorCode = 'DOCTOR_ON_LEAVE';
+      throw leaveError;
+    }
+    if (message.includes('DOCTOR_UNAVAILABLE')) {
+      const unavailError = new Error('Doctor is currently unavailable for bookings.');
+      unavailError.errorCode = 'DOCTOR_ON_BREAK';
+      throw unavailError;
+    }
+    if (message.includes('QUEUE_PAUSED')) {
+      const pausedError = new Error('The queue for this date is currently paused or closed.');
+      pausedError.errorCode = 'QUEUE_PAUSED';
+      throw pausedError;
     }
     if (message.includes('ALREADY_BOOKED')) {
       const duplicateError = new Error('You already have an active token.');
@@ -116,7 +140,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'No clinic assigned.' });
     }
 
-    const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*').eq('id', doctorId).single();
+    const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*, clinics(clinic_name, working_days, open_time, close_time)').eq('id', doctorId).single();
     if (docErr || !doctor) return res.status(404).json({ success: false, error: 'Doctor record not found' });
 
     // Validate that the admin's clinic matches the doctor's clinic
@@ -127,9 +151,28 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     const today = getLocalDate();
     const targetDate = appointmentDate || today;
 
-    const dateValidationError = validateBookingDate(targetDate, doctor.working_days);
+    const clinicWorkingDays = doctor.clinics?.working_days || [];
+    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays);
     if (dateValidationError) {
       return res.status(400).json({ success: false, error: dateValidationError });
+    }
+
+    // Check clinic holidays or doctor leaves
+    const { data: existingLeave } = await queryClient
+      .from('clinic_leaves')
+      .select('id, reason')
+      .eq('clinic_id', doctor.clinic_id)
+      .or(`doctor_id.is.null,doctor_id.eq.${doctorId}`)
+      .eq('date', targetDate)
+      .limit(1)
+      .maybeSingle();
+
+    if (existingLeave) {
+      return res.status(400).json({
+        success: false,
+        error: existingLeave.reason ? `Clinic or doctor unavailable: ${existingLeave.reason}` : 'Doctor or clinic is scheduled on leave/holiday on this date.',
+        errorCode: 'DOCTOR_ON_LEAVE'
+      });
     }
 
     // Availability & Queue Pause Check for same-day walk-in tokens
@@ -324,7 +367,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
 
     const queryClient = createAdminClient();
 
-    const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*, clinics(clinic_name)').eq('id', doctorId).single();
+    const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*, clinics(clinic_name, working_days, open_time, close_time)').eq('id', doctorId).single();
     if (docErr || !doctor) return res.status(404).json({ success: false, error: 'Selected doctor profile not found', errorCode: 'DOCTOR_UNAVAILABLE' });
 
     // Validate and enforce tenant consistency: doctor's clinic must match supplied clinicId (if provided)
@@ -338,9 +381,28 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     const today = getLocalDate();
     const targetDate = appointmentDate || today;
 
-    const dateValidationError = validateBookingDate(targetDate, doctor.working_days);
+    const clinicWorkingDays = doctor.clinics?.working_days || [];
+    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays);
     if (dateValidationError) {
       return res.status(400).json({ success: false, error: dateValidationError, errorCode: 'DATE_OUT_OF_RANGE' });
+    }
+
+    // Check clinic holidays or doctor leaves
+    const { data: existingLeave } = await queryClient
+      .from('clinic_leaves')
+      .select('id, reason')
+      .eq('clinic_id', actualClinicId)
+      .or(`doctor_id.is.null,doctor_id.eq.${doctorId}`)
+      .eq('date', targetDate)
+      .limit(1)
+      .maybeSingle();
+
+    if (existingLeave) {
+      return res.status(400).json({
+        success: false,
+        error: existingLeave.reason ? `Clinic or doctor unavailable: ${existingLeave.reason}` : 'Doctor or clinic is scheduled on leave/holiday on this date.',
+        errorCode: 'DOCTOR_ON_LEAVE'
+      });
     }
 
     if (targetDate === today && doctor.end_time) {
@@ -367,31 +429,30 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       }
     }
 
-    // Availability & Queue Pause Check for same-day patient booking (targetDate === today)
-    // Future bookings (targetDate !== today) proceed unimpeded
-    if (targetDate === today) {
-      if (doctor.is_available === false) {
-        return res.status(400).json({
-          success: false,
-          error: `Dr. ${doctor.name} is temporarily unavailable. Live queue booking will resume shortly.`,
-          errorCode: 'DOCTOR_ON_BREAK',
-        });
-      }
+    // Availability & Queue Pause Check for both same-day and future patient bookings
+    if (doctor.is_available === false) {
+      return res.status(400).json({
+        success: false,
+        error: `Dr. ${doctor.name} is currently unavailable for bookings.`,
+        errorCode: 'DOCTOR_ON_BREAK',
+      });
+    }
 
-      const { data: queue } = await queryClient
-        .from('queues')
-        .select('is_paused, is_active')
-        .eq('doctor_id', doctorId)
-        .eq('date', today)
-        .maybeSingle();
+    const { data: queue } = await queryClient
+      .from('queues')
+      .select('is_paused, is_active')
+      .eq('doctor_id', doctorId)
+      .eq('date', targetDate)
+      .maybeSingle();
 
-      if (queue && (queue.is_paused || queue.is_active === false)) {
-        return res.status(400).json({
-          success: false,
-          error: `Dr. ${doctor.name}'s queue is currently paused. Live queue booking will resume shortly.`,
-          errorCode: 'QUEUE_PAUSED',
-        });
-      }
+    if (queue && (queue.is_paused || queue.is_active === false)) {
+      return res.status(400).json({
+        success: false,
+        error: targetDate === today
+          ? `Dr. ${doctor.name}'s queue is currently paused. Live queue booking will resume shortly.`
+          : `Dr. ${doctor.name}'s queue for this date is currently paused or closed.`,
+        errorCode: 'QUEUE_PAUSED',
+      });
     }
 
     const { data: activePatientToken } = await queryClient
@@ -424,7 +485,21 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     
     const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
     const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
-    const estimatedTime = isFuture ? null : new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
+    
+    // For today: dynamic wait calculation from current moment
+    // For future dates: scheduled time slot based on doctor's shift start_time + tokens ahead
+    let estimatedTime = null;
+    if (!isFuture) {
+      estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
+    } else {
+      const scheduledSlot = computeScheduledSlotTime(
+        targetDate,
+        (waitingAheadCount || 0) + 1,
+        doctor.start_time,
+        avgDurationMins
+      );
+      estimatedTime = scheduledSlot?.isoSlot || null;
+    }
 
     let token;
     try {
@@ -745,6 +820,12 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
       .single();
 
     if (updateErr) throw updateErr;
+
+    // Sync cancelled status with appointments table if linked
+    await queryClient
+      .from('appointments')
+      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .eq('token_id', tokenId);
 
     io.to(`doctor:${token.doctor_id}`).emit('queue:updated', {
       doctorId: token.doctor_id,

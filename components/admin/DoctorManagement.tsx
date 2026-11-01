@@ -88,7 +88,12 @@ export function DoctorManagement() {
     setEditingDoctor(null);
   };
 
-  const handleAvailabilityToggle = async (doctorId: string, currentStatus: boolean) => {
+  const handleAvailabilityToggle = async (doctorId: string, currentStatus: boolean, isWorkingDay: boolean = true) => {
+    if (!isWorkingDay) {
+      toast.error('Doctor is not scheduled to work today (Off Day). Shifts cannot be toggled on off days.');
+      return;
+    }
+
     const newStatus = !currentStatus;
     
     // Optimistic update
@@ -103,7 +108,7 @@ export function DoctorManagement() {
       const response = await res.json();
       
       if (response.success) {
-        toast.success(newStatus ? 'Doctor marked as available' : 'Doctor marked as unavailable');
+        toast.success(newStatus ? 'Doctor marked as Available for today' : 'Doctor marked as Unavailable for today');
         
         // Also sync the queue state
         try {
@@ -125,11 +130,11 @@ export function DoctorManagement() {
 
       } else {
         // Revert on failure
-        toast.error(response.error || 'Failed to update availability');
+        toast.error(response.error || `Failed to update availability for Dr. ${doctors.find(d => (d.id || d._id) === doctorId)?.name || 'Doctor'}.`);
         setDoctors(doctors.map(d => (d.id || d._id) === doctorId ? { ...d, is_available: currentStatus } : d));
       }
-    } catch (error) {
-      toast.error('An error occurred');
+    } catch (error: any) {
+      toast.error(error?.message || 'Network error: Failed to update availability. Please check your connection.');
       setDoctors(doctors.map(d => (d.id || d._id) === doctorId ? { ...d, is_available: currentStatus } : d));
     }
   };
@@ -293,11 +298,18 @@ export function DoctorManagement() {
                   <div className="flex justify-between items-start mb-1">
                     <h3 className="text-lg text-gray-900 font-bold">{doctor.name}</h3>
                     <Button
-                      variant={!effectiveAvailable ? "destructive" : "outline"}
+                      variant={!effectiveAvailable && isWorkingDay ? "destructive" : "outline"}
                       size="sm"
-                      className={`h-7 px-3 text-xs rounded-full ${effectiveAvailable ? "border-green-500 text-green-600 hover:bg-green-50 hover:text-green-700" : ""}`}
-                      onClick={() => handleAvailabilityToggle(doctor.id || doctor._id, doctor.is_available !== false)}
-                      title={!isWorkingDay ? "Doctor does not work today (Off Day)" : undefined}
+                      disabled={!isWorkingDay}
+                      className={`h-7 px-3 text-xs font-semibold rounded-full ${
+                        !isWorkingDay 
+                          ? "bg-slate-200 text-slate-700 border border-slate-300 cursor-not-allowed" 
+                          : effectiveAvailable 
+                            ? "border-green-500 text-green-700 bg-green-50 hover:bg-green-100" 
+                            : "bg-red-50 text-red-700 border-red-300 hover:bg-red-100"
+                      }`}
+                      onClick={() => handleAvailabilityToggle(doctor.id || doctor._id, doctor.is_available !== false, isWorkingDay)}
+                      title={!isWorkingDay ? "Doctor is not scheduled to work today" : undefined}
                     >
                       {!isWorkingDay ? 'Off Today' : (doctor.is_available === false ? 'Unavailable' : 'Available')}
                     </Button>
