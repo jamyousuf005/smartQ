@@ -189,13 +189,54 @@ export function isShiftCurrentlyActive(
 }
 
 /**
+ * Resolves a date string ("YYYY-MM-DD") and local 24h time ("HH:MM") in a given timeZone to a true UTC ISO string.
+ */
+export function toUtcIsoString(
+  dateStr: string,
+  timeStr: string,
+  timeZone: string = DEFAULT_CLINIC_TIMEZONE
+): string | null {
+  if (!dateStr || !timeStr) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  if (!y || !m || !d || isNaN(hh) || isNaN(mm)) return null;
+
+  const utcGuess = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
+
+  try {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: timeZone || DEFAULT_CLINIC_TIMEZONE,
+      year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', second: 'numeric',
+      hour12: false
+    });
+    const parts = dtf.formatToParts(utcGuess);
+    const get = (type: string) => parseInt(parts.find(p => p.type === type)?.value || '0', 10);
+    const localYear = get('year');
+    const localMonth = get('month');
+    const localDay = get('day');
+    let localHour = get('hour');
+    if (localHour === 24) localHour = 0;
+    const localMin = get('minute');
+
+    const localDateAsUtc = Date.UTC(localYear, localMonth - 1, localDay, localHour, localMin, 0);
+    const offsetMs = localDateAsUtc - utcGuess.getTime();
+    return new Date(utcGuess.getTime() - offsetMs).toISOString();
+  } catch (err) {
+    return `${dateStr}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00.000Z`;
+  }
+}
+
+/**
  * Computes scheduled time slot for a given date and sequential token number based on doctor shift start_time and service duration.
  */
 export function computeScheduledSlotTime(
   dateStr: string,
   tokenNumber: number,
   startTime: string | null | undefined,
-  avgDurationMinutes: number = 15
+  avgDurationMinutes: number = 15,
+  timeZone: string = DEFAULT_CLINIC_TIMEZONE,
+  endTime: string | null | undefined = null
 ) {
   if (!dateStr || !startTime) return null;
 
@@ -205,19 +246,34 @@ export function computeScheduledSlotTime(
   const [startH, startM] = parsedStart.split(':').map(Number);
   const offsetMinutes = Math.max(0, (tokenNumber - 1) * (avgDurationMinutes || 15));
   
-  const totalStartMinutes = startH * 60 + (startM || 0) + offsetMinutes;
+  let totalStartMinutes = startH * 60 + (startM || 0) + offsetMinutes;
+
+  let exceedsShift = false;
+  if (endTime) {
+    const parsedEnd = to24HourTime(endTime);
+    if (parsedEnd && parsedEnd.includes(':')) {
+      const [endH, endM] = parsedEnd.split(':').map(Number);
+      const shiftEndTotal = endH * 60 + (endM || 0);
+      if (shiftEndTotal > (startH * 60 + (startM || 0)) && totalStartMinutes >= shiftEndTotal) {
+        exceedsShift = true;
+      }
+    }
+  }
+
   const slotHours = Math.floor(totalStartMinutes / 60) % 24;
   const slotMinutes = totalStartMinutes % 60;
 
   const hh = String(slotHours).padStart(2, '0');
   const mm = String(slotMinutes).padStart(2, '0');
+  const time24 = `${hh}:${mm}`;
 
-  const isoSlot = `${dateStr}T${hh}:${mm}:00.000Z`;
-  const formatted12h = format12HourTime(`${hh}:${mm}`);
+  const isoSlot = toUtcIsoString(dateStr, time24, timeZone) || `${dateStr}T${hh}:${mm}:00.000Z`;
+  const formatted12h = format12HourTime(time24, timeZone);
 
   return {
     isoSlot,
     formatted12h,
-    totalMinutes: totalStartMinutes
+    totalMinutes: totalStartMinutes,
+    exceedsShift
   };
 }

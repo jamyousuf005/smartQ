@@ -2,9 +2,28 @@ import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
-import { format12HourTime, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime } from '../utils/time.js';
+import { format12HourTime, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime, DEFAULT_CLINIC_TIMEZONE } from '../utils/time.js';
+import { createRateLimiter } from '../middleware/rateLimiter.js';
 
 export const tokensRouter = express.Router();
+
+// Rate limiter: Max 6 booking attempts per user / IP per minute to prevent exhaustion & race scripts
+const bookingRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 6,
+  message: 'Too many booking attempts. Please slow down and try again in a minute.',
+  errorCode: 'RATE_LIMIT_EXCEEDED',
+  keyGenerator: (req) => `booking:${req.user?.id || req.ip || 'anon'}`
+});
+
+// Admin-tier rate limiter for walk-in issuance (e.g. 30 tokens/min) to prevent flood if admin token is compromised
+const walkInRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: 'Too many walk-in tokens issued. Please wait a moment.',
+  errorCode: 'RATE_LIMIT_EXCEEDED',
+  keyGenerator: (req) => `walkin:${req.user?.id || req.ip || 'admin'}`
+});
 
 const isValidUUID = (str) => {
   if (!str) return false;
@@ -102,6 +121,31 @@ const bookTokenAtomically = async (queryClient, payload) => {
       duplicateError.errorCode = 'ALREADY_BOOKED';
       throw duplicateError;
     }
+    if (message.includes('PAST_DATE_NOT_ALLOWED')) {
+      const pastError = new Error('Cannot book appointments in the past.');
+      pastError.errorCode = 'DATE_OUT_OF_RANGE';
+      throw pastError;
+    }
+    if (message.includes('DATE_EXCEEDS_MAX_ADVANCE')) {
+      const futureError = new Error('Selected date exceeds the clinic advance booking limit.');
+      futureError.errorCode = 'DATE_OUT_OF_RANGE';
+      throw futureError;
+    }
+    if (message.includes('DOCTOR_NOT_WORKING_ON_DAY')) {
+      const docDayError = new Error('Doctor does not work on the selected day.');
+      docDayError.errorCode = 'DOCTOR_NOT_WORKING_ON_DAY';
+      throw docDayError;
+    }
+    if (message.includes('PATIENT_DOCTOR_LIMIT_REACHED')) {
+      const limitError = new Error('You already have an active or upcoming appointment with this doctor.');
+      limitError.errorCode = 'PATIENT_DOCTOR_LIMIT_REACHED';
+      throw limitError;
+    }
+    if (message.includes('PATIENT_TOTAL_LIMIT_REACHED')) {
+      const limitError = new Error('You have reached the maximum allowed upcoming appointments (3). Please complete or cancel an existing appointment first.');
+      limitError.errorCode = 'PATIENT_TOTAL_LIMIT_REACHED';
+      throw limitError;
+    }
     throw error;
   }
 
@@ -109,7 +153,7 @@ const bookTokenAtomically = async (queryClient, payload) => {
 };
 
 // POST /api/tokens/walk-in
-tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
+tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) => {
   try {
     const validation = walkInSchema.safeParse(req.body);
     if (!validation.success) {
@@ -140,7 +184,11 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'No clinic assigned.' });
     }
 
-    const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*, clinics(clinic_name, working_days, open_time, close_time)').eq('id', doctorId).single();
+    const { data: doctor, error: docErr } = await queryClient
+      .from('doctors')
+      .select('*, clinics(clinic_name, working_days, open_time, close_time, advance_booking_days)')
+      .eq('id', doctorId)
+      .single();
     if (docErr || !doctor) return res.status(404).json({ success: false, error: 'Doctor record not found' });
 
     // Validate that the admin's clinic matches the doctor's clinic
@@ -152,7 +200,8 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     const targetDate = appointmentDate || today;
 
     const clinicWorkingDays = doctor.clinics?.working_days || [];
-    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays);
+    const advanceBookingLimit = doctor.clinics?.advance_booking_days ?? 15;
+    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays, advanceBookingLimit);
     if (dateValidationError) {
       return res.status(400).json({ success: false, error: dateValidationError });
     }
@@ -232,7 +281,28 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
     const avgDurationMins = doctor.avg_service_duration || 15;
     const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
     const estimatedWaitMinutes = isFuture ? null : ((waitingAheadCount || 0) * avgDurationMins);
-    const estimatedTime = isFuture ? null : new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
+    
+    let estimatedTime = null;
+    if (!isFuture) {
+      estimatedTime = new Date(Date.now() + estimatedWaitMinutes * 60 * 1000).toISOString();
+    } else {
+      const scheduledSlot = computeScheduledSlotTime(
+        targetDate,
+        (waitingAheadCount || 0) + 1,
+        doctor.start_time,
+        avgDurationMins,
+        DEFAULT_CLINIC_TIMEZONE,
+        doctor.end_time
+      );
+      if (scheduledSlot?.exceedsShift) {
+        return res.status(400).json({
+          success: false,
+          error: `Dr. ${doctor.name}'s schedule for this date is full (shift ends at ${format12HourTime(doctor.end_time)}).`,
+          errorCode: 'SHIFT_LIMIT_REACHED'
+        });
+      }
+      estimatedTime = scheduledSlot?.isoSlot || null;
+    }
 
     let token;
     try {
@@ -250,7 +320,22 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
       });
     } catch (err) {
       if (err?.errorCode === 'TOKEN_CAP_REACHED') {
-        return res.status(400).json({ success: false, error: 'Daily appointment limit reached.' });
+        return res.status(400).json({ success: false, error: 'Daily appointment limit reached.', errorCode: 'TOKEN_CAP_REACHED' });
+      }
+      if (err?.errorCode === 'DATE_OUT_OF_RANGE') {
+        return res.status(400).json({ success: false, error: err.message, errorCode: 'DATE_OUT_OF_RANGE' });
+      }
+      if (err?.errorCode === 'DOCTOR_NOT_WORKING_ON_DAY') {
+        return res.status(400).json({ success: false, error: err.message, errorCode: 'DOCTOR_NOT_WORKING_ON_DAY' });
+      }
+      if (err?.errorCode === 'CLINIC_CLOSED') {
+        return res.status(400).json({ success: false, error: err.message, errorCode: 'CLINIC_CLOSED' });
+      }
+      if (err?.errorCode === 'DOCTOR_ON_LEAVE') {
+        return res.status(400).json({ success: false, error: err.message, errorCode: 'DOCTOR_ON_LEAVE' });
+      }
+      if (err?.errorCode === 'QUEUE_PAUSED') {
+        return res.status(400).json({ success: false, error: err.message, errorCode: 'QUEUE_PAUSED' });
       }
       throw err;
     }
@@ -348,7 +433,7 @@ tokensRouter.post('/walk-in', requireAuth, async (req, res) => {
 });
 
 // POST /api/tokens
-tokensRouter.post('/', requireAuth, async (req, res) => {
+tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
   try {
     const validation = patientBookingSchema.safeParse(req.body);
     if (!validation.success) {
@@ -358,7 +443,7 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       });
     }
 
-    const { doctorId, clinicId, notes, appointmentDate, isFuture: bodyIsFuture } = validation.data;
+    const { doctorId, clinicId, notes, appointmentDate } = validation.data;
     const io = req.app.get('io');
     const user = req.user;
     const targetUserId = user?.id;
@@ -367,7 +452,11 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
 
     const queryClient = createAdminClient();
 
-    const { data: doctor, error: docErr } = await queryClient.from('doctors').select('*, clinics(clinic_name, working_days, open_time, close_time)').eq('id', doctorId).single();
+    const { data: doctor, error: docErr } = await queryClient
+      .from('doctors')
+      .select('*, clinics(clinic_name, working_days, open_time, close_time, advance_booking_days)')
+      .eq('id', doctorId)
+      .single();
     if (docErr || !doctor) return res.status(404).json({ success: false, error: 'Selected doctor profile not found', errorCode: 'DOCTOR_UNAVAILABLE' });
 
     // Validate and enforce tenant consistency: doctor's clinic must match supplied clinicId (if provided)
@@ -382,7 +471,8 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
     const targetDate = appointmentDate || today;
 
     const clinicWorkingDays = doctor.clinics?.working_days || [];
-    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays);
+    const advanceBookingLimit = doctor.clinics?.advance_booking_days ?? 15;
+    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays, advanceBookingLimit);
     if (dateValidationError) {
       return res.status(400).json({ success: false, error: dateValidationError, errorCode: 'DATE_OUT_OF_RANGE' });
     }
@@ -469,6 +559,39 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'You already have an active token.', errorCode: 'ALREADY_BOOKED' });
     }
 
+    // Capacity abuse guard 1: Patient cannot hold multiple active bookings with the same doctor
+    const { count: activeSameDoctorFutureCount } = await queryClient
+      .from('tokens')
+      .select('id', { count: 'exact', head: true })
+      .eq('patient_id', targetUserId)
+      .eq('doctor_id', doctorId)
+      .gte('appointment_date', today)
+      .in('status', ['waiting', 'in_progress']);
+
+    if (activeSameDoctorFutureCount && activeSameDoctorFutureCount >= 1) {
+      return res.status(400).json({
+        success: false,
+        error: 'You already have an active or upcoming appointment with this doctor.',
+        errorCode: 'PATIENT_DOCTOR_LIMIT_REACHED'
+      });
+    }
+
+    // Capacity abuse guard 2: Patient cannot hold more than 3 active bookings across all doctors
+    const { count: activeTotalFutureCount } = await queryClient
+      .from('tokens')
+      .select('id', { count: 'exact', head: true })
+      .eq('patient_id', targetUserId)
+      .gte('appointment_date', today)
+      .in('status', ['waiting', 'in_progress']);
+
+    if (activeTotalFutureCount && activeTotalFutureCount >= 3) {
+      return res.status(400).json({
+        success: false,
+        error: 'You have reached the maximum allowed upcoming appointments (3). Please complete or cancel an existing appointment first.',
+        errorCode: 'PATIENT_TOTAL_LIMIT_REACHED'
+      });
+    }
+
     const initialStatus = 'waiting';
     const shouldAutoServe = false;
 
@@ -496,8 +619,17 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
         targetDate,
         (waitingAheadCount || 0) + 1,
         doctor.start_time,
-        avgDurationMins
+        avgDurationMins,
+        DEFAULT_CLINIC_TIMEZONE,
+        doctor.end_time
       );
+      if (scheduledSlot?.exceedsShift) {
+        return res.status(400).json({
+          success: false,
+          error: `Dr. ${doctor.name}'s schedule for this date is full (shift ends at ${format12HourTime(doctor.end_time)}).`,
+          errorCode: 'SHIFT_LIMIT_REACHED'
+        });
+      }
       estimatedTime = scheduledSlot?.isoSlot || null;
     }
 
@@ -519,6 +651,18 @@ tokensRouter.post('/', requireAuth, async (req, res) => {
       }
       if (err?.errorCode === 'ALREADY_BOOKED') {
         return res.status(400).json({ success: false, error: 'You already have an active token.', errorCode: 'ALREADY_BOOKED' });
+      }
+      if (err?.errorCode === 'DATE_OUT_OF_RANGE') {
+        return res.status(400).json({ success: false, error: err.message, errorCode: 'DATE_OUT_OF_RANGE' });
+      }
+      if (err?.errorCode === 'DOCTOR_NOT_WORKING_ON_DAY') {
+        return res.status(400).json({ success: false, error: err.message, errorCode: 'DOCTOR_NOT_WORKING_ON_DAY' });
+      }
+      if (err?.errorCode === 'PATIENT_DOCTOR_LIMIT_REACHED') {
+        return res.status(400).json({ success: false, error: 'You already have an active or upcoming appointment with this doctor.', errorCode: 'PATIENT_DOCTOR_LIMIT_REACHED' });
+      }
+      if (err?.errorCode === 'PATIENT_TOTAL_LIMIT_REACHED') {
+        return res.status(400).json({ success: false, error: 'You have reached the maximum allowed upcoming appointments (3). Please complete or cancel an existing appointment first.', errorCode: 'PATIENT_TOTAL_LIMIT_REACHED' });
       }
       throw err;
     }
@@ -793,7 +937,17 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
 
     const { data: token } = await queryClient.from('tokens').select('*').eq('id', tokenId).single();
     if (!token) return res.status(404).json({ success: false, error: 'Token record not found' });
-    if (token.status === 'completed') return res.status(400).json({ success: false, error: 'Cannot cancel completed token' });
+    
+    // Strict status control: Cannot cancel completed OR in-progress tokens
+    if (token.status === 'completed') {
+      return res.status(400).json({ success: false, error: 'Cannot cancel a completed token' });
+    }
+    if (token.status === 'in_progress') {
+      return res.status(400).json({ success: false, error: 'Cannot cancel a token that is currently in progress.' });
+    }
+    if (token.status === 'cancelled') {
+      return res.status(400).json({ success: false, error: 'Token is already cancelled.' });
+    }
 
     // Security Check: Only the patient who owns the token, or an admin of the clinic, can cancel it.
     let isAuthorized = false;
@@ -826,6 +980,12 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
       .from('appointments')
       .update({ status: 'cancelled', updated_at: new Date().toISOString() })
       .eq('token_id', tokenId);
+
+    // Defense-in-depth: If queue.current_token_id pointed to this token, clear it to avoid queue corruption
+    await queryClient
+      .from('queues')
+      .update({ current_token_id: null, updated_at: new Date().toISOString() })
+      .eq('current_token_id', tokenId);
 
     io.to(`doctor:${token.doctor_id}`).emit('queue:updated', {
       doctorId: token.doctor_id,

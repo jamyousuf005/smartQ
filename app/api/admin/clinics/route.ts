@@ -200,6 +200,7 @@ export async function GET() {
         specialties: clinic.specialties || [],
         facilities: clinic.facilities || [],
         emergencyServices: clinic.emergency_services || false,
+        advanceBookingDays: clinic.advance_booking_days ?? 15,
         createdAt: clinic.created_at,
         updatedAt: clinic.updated_at,
       },
@@ -345,6 +346,12 @@ export async function PATCH(request: Request) {
     if (body.specialties) updatePayload.specialties = body.specialties;
     if (body.facilities) updatePayload.facilities = body.facilities;
     if (body.emergencyServices !== undefined) updatePayload.emergency_services = body.emergencyServices;
+    if (body.advanceBookingDays !== undefined) {
+      const parsedDays = parseInt(body.advanceBookingDays, 10);
+      if (!isNaN(parsedDays) && parsedDays >= 0 && parsedDays <= 90) {
+        updatePayload.advance_booking_days = parsedDays;
+      }
+    }
 
     const { data: updatedClinic, error } = await supabase
       .from('clinics')
@@ -382,6 +389,7 @@ export async function PATCH(request: Request) {
         specialties: updatedClinic.specialties,
         facilities: updatedClinic.facilities,
         emergencyServices: updatedClinic.emergency_services,
+        advanceBookingDays: updatedClinic.advance_booking_days ?? 15,
         createdAt: updatedClinic.created_at,
         updatedAt: updatedClinic.updated_at,
       },

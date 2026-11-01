@@ -458,6 +458,10 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
   try {
     const { doctorId } = req.params;
     const { date } = req.query; // e.g. ?date=2026-10-08
+
+    if (date && typeof date === 'string' && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return res.status(400).json({ success: false, error: 'Invalid date format (expected YYYY-MM-DD)' });
+    }
     
     // Default to today if date is not provided
     const targetDate = date ? String(date).split('T')[0] : getLocalDate();
@@ -465,6 +469,21 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
 
     const queryClient = createAdminClient();
     const userId = req.user?.id; // Could be null if not logged in
+
+    // Check if requester is a verified clinic admin
+    let isClinicAdmin = false;
+    if (userId) {
+      const { data: userProfile } = await queryClient
+        .from('profiles')
+        .select('role, clinic_id')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (userProfile && userProfile.role === 'admin') {
+        // Will be verified against doctor.clinic_id once doctor is fetched below
+        isClinicAdmin = (docClinicId) => userProfile.clinic_id === docClinicId;
+      }
+    }
 
     // Fetch Doctor details
     const { data: doctor, error: docErr } = await queryClient
@@ -476,6 +495,8 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
     if (docErr || !doctor) {
       return res.status(404).json({ success: false, error: 'Doctor record not found' });
     }
+
+    const hasAdminAccess = typeof isClinicAdmin === 'function' ? isClinicAdmin(doctor.clinic_id) : false;
 
     // Fetch Queue state for target date
     const { data: queue } = await queryClient
@@ -538,7 +559,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
     // Fetch all tokens for this doctor on target date
     const { data: tokens } = await queryClient
       .from('tokens')
-      .select('*, profiles(name)')
+      .select('id, token_number, patient_id, walk_in_patient_name, walk_in_patient_phone, status, estimated_time, profiles(name)')
       .eq('doctor_id', doctorId)
       .eq('appointment_date', targetDate)
       .order('token_number', { ascending: true });
@@ -568,16 +589,14 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
       const isWalkIn = !t.patient_id && Boolean(t.walk_in_patient_name);
       const realPatientName = isWalkIn ? t.walk_in_patient_name : (t.profiles?.name || 'Patient');
       
-      // Privacy masking: Only show real name if it's the current patient's token, or if it's currently serving
-      let displayName = 'Masked Patient';
-      if (t.status === 'in_progress' || (userId && t.patient_id === userId)) {
-         displayName = realPatientName;
-      } else if (isWalkIn) {
-         // Optionally mask walk-ins if they are waiting, or show them. Let's mask them if waiting.
-         displayName = '***';
-      } else {
-         displayName = '***';
-      }
+      // Strict Privacy Masking:
+      // Real patient name is visible ONLY to:
+      // 1. Verified clinic administrator
+      // 2. The patient who owns this token
+      // Anonymous / other users see generic masked placeholder
+      const isOwner = Boolean(userId && t.patient_id === userId);
+      const canSeeName = hasAdminAccess || isOwner;
+      const displayName = canSeeName ? realPatientName : (isWalkIn ? 'Walk-in' : 'Patient');
 
       // estimatedTime is null if paused
       const estimatedTime = queue?.is_paused ? null : format12HourTime(t.estimated_time);
@@ -612,7 +631,15 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
         isQueueActive: queue?.is_active ?? true,
         isQueuePaused: queue?.is_paused ?? false,
         currentTokenNumber: currentToken?.token_number || null,
-        currentTokenPatientName: userId ? (currentToken?.walk_in_patient_name || currentToken?.profiles?.name || 'Patient') : null,
+        // Privacy protection: expose full patient name only to clinic admin or the patient who owns the current token
+        currentTokenPatientName: (() => {
+          if (!currentToken) return null;
+          const isServingRequester = Boolean(userId && currentToken.patient_id === userId);
+          if (hasAdminAccess || isServingRequester) {
+            return currentToken.walk_in_patient_name || currentToken.profiles?.name || 'Patient';
+          }
+          return 'Patient';
+        })(),
         activeTokenId: patientToken?.id || null, // the logged-in patient's active token
         nextTokenNumber,
         dailyTokenCap,

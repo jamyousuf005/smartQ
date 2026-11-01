@@ -48,12 +48,22 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { getClinicDate, DEFAULT_CLINIC_TIMEZONE } from '@/lib/utils/time';
+import { checkRateLimit } from '@/lib/rateLimit';
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown-ip';
+    const rateCheck = checkRateLimit(`available_dates:${ip}`, 45, 60 * 1000);
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many requests. Please try again shortly.', errorCode: 'RATE_LIMIT_EXCEEDED' },
+        { status: 429, headers: { 'Retry-After': '60' } }
+      );
+    }
+
     const { id: doctorId } = await params;
     if (!doctorId) {
       return NextResponse.json({ success: false, error: 'Doctor ID is required' }, { status: 400 });
@@ -62,7 +72,7 @@ export async function GET(
     const supabase = createAdminClient();
     const { data: doctor, error } = await supabase
       .from('doctors')
-      .select('clinic_id, working_days, max_tokens_per_day, is_available, clinics(working_days)')
+      .select('clinic_id, working_days, max_tokens_per_day, is_available, clinics(working_days, advance_booking_days)')
       .eq('id', doctorId)
       .single();
 
@@ -76,9 +86,10 @@ export async function GET(
 
     const doctorWorkingDays = doctor.working_days || [];
     const clinicWorkingDays = (doctor.clinics as any)?.working_days || [];
+    const advanceBookingLimit = (doctor.clinics as any)?.advance_booking_days ?? 15;
     const maxTokens = doctor.max_tokens_per_day || 0;
 
-    // Fetch all planned clinic closures & doctor leaves within the next 30 days
+    // Fetch all planned clinic closures & doctor leaves within the allowed advance window
     const { data: leaves } = await supabase
       .from('clinic_leaves')
       .select('date')
@@ -99,11 +110,11 @@ export async function GET(
     const availableDates = [];
     const dbDaysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     
-    // Look up to 30 days ahead starting from tomorrow using clinic timezone
+    // Look ahead within the configured clinic advance booking window
     const now = new Date();
     let daysChecked = 0;
     
-    while (availableDates.length < 3 && daysChecked < 30) {
+    while (availableDates.length < 3 && daysChecked < advanceBookingLimit) {
       daysChecked++;
       const candidateDate = new Date(now.getTime() + daysChecked * 24 * 60 * 60 * 1000);
       const targetDateStr = getClinicDate(candidateDate, DEFAULT_CLINIC_TIMEZONE);

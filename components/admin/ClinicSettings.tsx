@@ -64,6 +64,7 @@ export function ClinicSettings({ clinicData: initialClinicData }: ClinicSettings
             website: c.website || '',
             weekdayStart: c.openTime || '08:00',
             weekdayEnd: c.closeTime || '20:00',
+            advanceBooking: String(c.advanceBookingDays ?? 15),
           }));
         }
       } catch (err) {
@@ -93,6 +94,10 @@ export function ClinicSettings({ clinicData: initialClinicData }: ClinicSettings
           website: formData.website,
           openTime: formData.weekdayStart,
           closeTime: formData.weekdayEnd,
+          advanceBookingDays: (() => {
+            const parsed = parseInt(formData.advanceBooking, 10);
+            return Number.isNaN(parsed) ? 15 : Math.max(0, Math.min(90, parsed));
+          })(),
         }),
       });
 
