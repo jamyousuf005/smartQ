@@ -58,14 +58,76 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Unauthorized: Doctor does not belong to your clinic' });
     }
 
-    let queue = null;
+    // 2. Fetch or create active Queue row for doctor on the target date
+    let { data: queueRow } = await queryClient
+      .from('queues')
+      .select('id, current_token_id, is_paused, is_active, updated_at')
+      .eq('doctor_id', doctorId)
+      .eq('date', queueDate)
+      .single();
+
+    if (!queueRow) {
+      const { data: newQueue } = await queryClient
+        .from('queues')
+        .insert([{
+          clinic_id: clinicId,
+          doctor_id: doctorId,
+          is_active: true,
+          is_paused: false,
+          date: queueDate,
+        }])
+        .select()
+        .single();
+      queueRow = newQueue;
+    }
+    let queue = queueRow;
+
+    // Check if an active consultation is currently in progress
+    // Check both queue.current_token_id AND check if any token in database is in_progress
+    let activeServingToken = null;
+    if (queue?.current_token_id) {
+      const { data: ct } = await queryClient
+        .from('tokens')
+        .select('id, token_number, status')
+        .eq('id', queue.current_token_id)
+        .eq('status', 'in_progress')
+        .maybeSingle();
+      activeServingToken = ct;
+    }
+    if (!activeServingToken) {
+      const { data: fallbackToken } = await queryClient
+        .from('tokens')
+        .select('id, token_number, status')
+        .eq('doctor_id', doctorId)
+        .eq('status', 'in_progress')
+        .eq('appointment_date', today)
+        .limit(1)
+        .maybeSingle();
+      activeServingToken = fallbackToken;
+      if (fallbackToken && queue && !queue.current_token_id) {
+        queue.current_token_id = fallbackToken.id;
+        await queryClient
+          .from('queues')
+          .update({ current_token_id: fallbackToken.id })
+          .eq('id', queue.id);
+      }
+    }
+
+    const isCurrentlyServing = Boolean(activeServingToken);
 
     // Doctor availability only blocks today's live queue execution actions
+    // But if a token is ALREADY in progress, allow next-patient / completing it!
     if (isTargetingToday && doctor.is_available === false && action !== 'pause-queue') {
-      return res.status(400).json({ 
-        success: false, 
-        error: `Doctor is currently unavailable.` 
-      });
+      if (action === 'next-patient' && isCurrentlyServing) {
+        // Allow finishing consultation even if doctor is toggled unavailable
+      } else {
+        return res.status(400).json({ 
+          success: false, 
+          error: isCurrentlyServing
+            ? `Doctor is unavailable. Please complete the ongoing consultation.`
+            : `Doctor is currently unavailable.` 
+        });
+      }
     }
 
     const restrictedActions = ['start-queue', 'pause-queue', 'next-patient', 'skip-patient'];
@@ -93,65 +155,36 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
       if (startTotal !== null && endTotal !== null) {
         const isOvernight = startTotal > endTotal;
         if (!isOvernight) {
-          // Regular day shift (e.g. 09:00 - 17:00)
-          if (currentTotal < startTotal) {
-            return res.status(400).json({ 
-              success: false, 
-              error: `Shift has not started yet.` 
-            });
-          }
           if (currentTotal > endTotal) {
             isShiftEnded = true;
           }
         } else {
-          // Overnight shift (e.g. 22:00 - 02:00)
-          // Active if currentTotal >= startTotal OR currentTotal <= endTotal
-          // Non-active (gap) is currentTotal > endTotal && currentTotal < startTotal
           if (currentTotal > endTotal && currentTotal < startTotal) {
-            // Shift ended at 02:00, not starting until 22:00
-            // Closer to start or ended? Typically between end & start it is after shift ended.
             isShiftEnded = true;
           }
         }
-      } else if (startTotal !== null && currentTotal < startTotal) {
-        return res.status(400).json({ 
-          success: false, 
-          error: `Shift has not started yet.` 
-        });
       } else if (endTotal !== null && currentTotal > endTotal) {
         isShiftEnded = true;
       }
 
-      // 2. Fetch or create active Queue row for doctor on the target date
-      let { data: queueRow } = await queryClient
-        .from('queues')
-        .select('id, current_token_id, is_paused, is_active, updated_at')
-        .eq('doctor_id', doctorId)
-        .eq('date', queueDate)
-        .single();
-
-      if (!queueRow) {
-        const { data: newQueue } = await queryClient
-          .from('queues')
-          .insert([{
-            clinic_id: clinicId,
-            doctor_id: doctorId,
-            is_active: true,
-            is_paused: false,
-            date: queueDate,
-          }])
-          .select()
-          .single();
-        queueRow = newQueue;
+      // If shift has not started yet (before opening hour):
+      // If a patient is already in progress, ALLOW wrapping up/completing them!
+      if (startTotal !== null && currentTotal < startTotal) {
+        if (action === 'next-patient' && isCurrentlyServing) {
+          // Allow wrapping up early consultation
+        } else {
+          return res.status(400).json({ 
+            success: false, 
+            error: isCurrentlyServing
+              ? `Shift has not started yet. Please complete the current consultation.`
+              : `Shift has not started yet.` 
+          });
+        }
       }
-      queue = queueRow;
 
-      // Check if an active consultation is currently in progress
-      const isCurrentlyServing = Boolean(queue.current_token_id);
-
+      // If shift ended (after closing hour):
+      // If a patient is in progress, ALLOW wrapping up/completing them!
       if (isShiftEnded) {
-        // If shift ended but a consultation is currently in progress, ALLOW completing/wrapping up!
-        // But do NOT allow calling any new waiting patients or starting queues after hours.
         if (action === 'next-patient' && isCurrentlyServing) {
           // Proceed into action execution to complete the current token and close the queue
         } else {

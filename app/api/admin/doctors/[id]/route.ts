@@ -210,8 +210,10 @@ export async function PATCH(
 
     if (redis && updatedDoctor?.clinic_id) {
       try {
-        const cacheKey = `doctors:clinic:${updatedDoctor.clinic_id}`;
-        await redis.del(cacheKey);
+        const { getClinicDate } = await import('@/lib/utils/time');
+        const today = getClinicDate();
+        await redis.del(`doctors:clinic:${updatedDoctor.clinic_id}`);
+        await redis.del(`doctors:clinic:${updatedDoctor.clinic_id}:${today}`);
       } catch (err) {
         console.error('Redis delete error:', err);
       }
@@ -276,8 +278,10 @@ export async function DELETE(
 
     if (redis && existingDoc?.clinic_id) {
       try {
-        const cacheKey = `doctors:clinic:${existingDoc.clinic_id}`;
-        await redis.del(cacheKey);
+        const { getClinicDate } = await import('@/lib/utils/time');
+        const today = getClinicDate();
+        await redis.del(`doctors:clinic:${existingDoc.clinic_id}`);
+        await redis.del(`doctors:clinic:${existingDoc.clinic_id}:${today}`);
       } catch (err) {
         console.error('Redis delete error:', err);
       }
