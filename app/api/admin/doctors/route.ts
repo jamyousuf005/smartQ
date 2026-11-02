@@ -219,6 +219,7 @@ export async function POST(request: Request) {
 
     if (redis) {
       try {
+        const today = getClinicDate();
         await redis.del(`doctors:clinic:${profile.clinic_id}`);
         await redis.del(`doctors:clinic:${profile.clinic_id}:${today}`);
       } catch (err) {
