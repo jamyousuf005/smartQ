@@ -24,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Calendar as CalendarComponent } from '../ui/calendar';
 import { format } from 'date-fns';
-import { format12HourTime as formatTime12h, isShiftCurrentlyActive } from '@/lib/utils/time';
+import { format12HourTime as formatTime12h, isShiftCurrentlyActive, isDoctorWorkingOnDate, getClinicTimeParts, to24HourTime } from '@/lib/utils/time';
 
 interface LiveDoctorQueueCard {
   doctorId: string;
@@ -55,6 +55,8 @@ export function LiveQueueDisplay() {
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const isViewingToday = dateStr === todayStr;
+  const isFutureDate = dateStr > todayStr;
+  const isPastDate = dateStr < todayStr;
 
   // Queue Management States
   const [expandedDoctorId, setExpandedDoctorId] = useState<string | null>(null);
@@ -163,6 +165,11 @@ export function LiveQueueDisplay() {
     try {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        toast.error('Session expired or admin not authenticated. Please log in again.');
+        setIsAddingWalkIn(false);
+        return;
+      }
       
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/tokens/walk-in`, {
         method: 'POST',
@@ -185,6 +192,7 @@ export function LiveQueueDisplay() {
         setIsWalkInModalOpen(false);
         setWalkInName('');
         setWalkInAge('');
+        setWalkInDoctor('');
         fetchLiveData();
       } else {
         toast.error(json.error || 'Failed to add walk-in patient');
@@ -196,7 +204,7 @@ export function LiveQueueDisplay() {
     }
   };
 
-  const handleNextPatient = async (doctorId: string) => {
+  const handleNextPatient = async (doctorId: string, tokenId?: string) => {
     if (isProcessing) return;
     setIsProcessing(true);
     setProcessingAction(`next-${doctorId}`);
@@ -213,6 +221,7 @@ export function LiveQueueDisplay() {
         body: JSON.stringify({ 
           doctorId, 
           action: 'next-patient',
+          tokenId,
           appointmentDate: dateStr,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
         }),
@@ -409,23 +418,34 @@ export function LiveQueueDisplay() {
             <Dialog open={isWalkInModalOpen} onOpenChange={setIsWalkInModalOpen}>
               <DialogTrigger asChild>
                 <Button 
-                  disabled={!isViewingToday}
-                  title={!isViewingToday ? "Walk-ins can only be issued for today's live queue" : undefined}
+                  disabled={isPastDate}
+                  title={isPastDate ? "Cannot issue tokens for past dates" : undefined}
                   className="bg-white text-teal-700 hover:bg-slate-100 shadow-md gap-2 rounded-xl border-0 disabled:opacity-50"
                 >
                   <UserPlus className="w-4 h-4" />
-                  Add Walk-in
+                  {isFutureDate ? 'Book Walk-in' : 'Add Walk-in'}
                 </Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-[425px]">
                 <form onSubmit={handleAddWalkIn}>
                   <DialogHeader>
-                    <DialogTitle>Add Walk-in Patient</DialogTitle>
+                    <DialogTitle>{isFutureDate ? 'Book Walk-in for Future Date' : 'Add Walk-in Patient'}</DialogTitle>
                     <DialogDescription>
-                      Enter patient details and select a doctor to instantly issue a token.
+                      {isFutureDate
+                        ? `Book an in-person appointment for ${format(selectedDate, "PPP")}.`
+                        : "Enter patient details and select a doctor to issue a token."}
                     </DialogDescription>
                   </DialogHeader>
                   <div className="grid gap-4 py-4">
+                    <div className="grid gap-2">
+                      <Label>Appointment Date</Label>
+                      <div className="text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between">
+                        <span>{format(selectedDate, "PPP")}</span>
+                        <Badge variant="outline" className={isFutureDate ? "text-blue-600 bg-blue-50 border-blue-200" : "text-teal-600 bg-teal-50 border-teal-200"}>
+                          {isFutureDate ? 'Future Date' : 'Today'}
+                        </Badge>
+                      </div>
+                    </div>
                     <div className="grid gap-2">
                       <Label>Select Doctor</Label>
                       <Select value={walkInDoctor} onValueChange={setWalkInDoctor}>
@@ -433,11 +453,14 @@ export function LiveQueueDisplay() {
                           <SelectValue placeholder="Select a doctor" />
                         </SelectTrigger>
                         <SelectContent>
-                          {doctors.map((doc) => (
-                            <SelectItem key={doc.id} value={doc.id}>
-                              {doc.name} — {doc.specialization}
-                            </SelectItem>
-                          ))}
+                          {doctors.map((doc) => {
+                            const isWorking = isDoctorWorkingOnDate(doc.workingDays, selectedDate);
+                            return (
+                              <SelectItem key={doc.id} value={doc.id} disabled={!isWorking}>
+                                {doc.name} — {doc.specialization} {!isWorking ? '(Off on this day)' : ''}
+                              </SelectItem>
+                            );
+                          })}
                         </SelectContent>
                       </Select>
                     </div>
@@ -472,7 +495,7 @@ export function LiveQueueDisplay() {
                       {isAddingWalkIn ? (
                         <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Adding...</>
                       ) : (
-                        'Add Patient'
+                        isFutureDate ? 'Book Appointment' : 'Add Patient'
                       )}
                     </Button>
                   </DialogFooter>
@@ -517,6 +540,18 @@ export function LiveQueueDisplay() {
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
           {doctorQueues.map((queue, index) => {
             const isPaused = pausedDoctors.has(queue.doctorId);
+            const isWorkingOnSelectedDate = isDoctorWorkingOnDate(queue.workingDays, selectedDate);
+            const isShiftActive = isViewingToday && isWorkingOnSelectedDate && isShiftCurrentlyActive(queue.startTime, queue.endTime);
+            const isBeforeShiftToday = isViewingToday && isWorkingOnSelectedDate && (() => {
+              if (!queue.startTime) return false;
+              const parsedStart = to24HourTime(queue.startTime);
+              if (!parsedStart) return false;
+              const { currentHours, currentMinutes } = getClinicTimeParts(new Date());
+              const currentTotal = currentHours * 60 + currentMinutes;
+              const [startH, startM] = parsedStart.split(':').map(Number);
+              const startTotal = startH * 60 + (startM || 0);
+              return currentTotal < startTotal;
+            })();
             return (
             <motion.div
               key={queue.doctorId}
@@ -545,9 +580,20 @@ export function LiveQueueDisplay() {
                       <p className="text-sm text-teal-600 font-medium">{queue.specialization}</p>
                     </div>
                   </div>
-                  <Badge className={isPaused ? "bg-orange-100 text-orange-700" : "bg-green-100 text-green-700 hover:bg-green-200"}>
-                    {isPaused ? <Pause className="w-3 h-3 mr-1" /> : <Play className="w-3 h-3 mr-1" />}
-                    {isPaused ? 'Paused' : 'Active'}
+                  <Badge className={
+                    isFutureDate
+                      ? isWorkingOnSelectedDate ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"
+                      : isPastDate
+                      ? "bg-slate-100 text-slate-600"
+                      : isPaused ? "bg-orange-100 text-orange-700" : "bg-green-100 text-green-700 hover:bg-green-200"
+                  }>
+                    {isFutureDate ? (
+                      <><Calendar className="w-3 h-3 mr-1" />{isWorkingOnSelectedDate ? 'Scheduled' : 'Off Duty'}</>
+                    ) : isPastDate ? (
+                      <><Clock className="w-3 h-3 mr-1" />Past Roster</>
+                    ) : (
+                      <>{isPaused ? <Pause className="w-3 h-3 mr-1" /> : <Play className="w-3 h-3 mr-1" />}{isPaused ? 'Paused' : 'Active'}</>
+                    )}
                   </Badge>
                 </CardHeader>
 
@@ -567,16 +613,57 @@ export function LiveQueueDisplay() {
                           exit={{ scale: 0.95, opacity: 0 }}
                           className="bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl p-6 text-center text-white shadow-md flex-1 flex flex-col justify-center min-h-[180px]"
                         >
-                          <div className="text-sm mb-1 text-white/80 font-medium uppercase">Now Serving</div>
+                          <div className="text-sm mb-1 text-white/80 font-medium uppercase flex items-center justify-center gap-2">
+                            <span>Now Serving</span>
+                            {isViewingToday && !isShiftActive && (
+                              <span className="bg-white/20 text-white text-[11px] px-2 py-0.5 rounded-full font-normal lowercase tracking-normal">
+                                shift ended
+                              </span>
+                            )}
+                          </div>
                           <div className="text-6xl font-bold mb-2 text-white">#{queue.currentToken}</div>
                           <div className="text-base font-medium text-white/90">{queue.currentPatient}</div>
                         </motion.div>
-                      ) : !isShiftCurrentlyActive(queue.startTime, queue.endTime) ? (
+                      ) : isFutureDate ? (
+                        <div className="bg-gradient-to-br from-slate-50 to-blue-50/40 border border-slate-200 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
+                          <Calendar className="w-10 h-10 text-teal-600/80 mb-2" />
+                          <div className="text-slate-900 font-semibold">
+                            {isWorkingOnSelectedDate ? 'Upcoming Schedule' : 'Off Duty'}
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-1">
+                            {!isWorkingOnSelectedDate
+                              ? `Doctor is not scheduled on ${format(selectedDate, 'EEEE')}s`
+                              : queue.totalWaiting > 0
+                              ? `${queue.totalWaiting} patient${queue.totalWaiting > 1 ? 's' : ''} booked for this date`
+                              : `Shift scheduled: ${formatTime12h(queue.startTime)} - ${formatTime12h(queue.endTime)}`}
+                          </div>
+                        </div>
+                      ) : isPastDate ? (
+                        <div className="bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
+                          <Clock className="w-10 h-10 text-slate-500 mb-2" />
+                          <div className="text-slate-900 font-semibold">Day Concluded</div>
+                          <div className="text-xs text-muted-foreground mt-1">
+                            {queue.totalWaiting > 0
+                              ? `${queue.totalWaiting} unserved token${queue.totalWaiting > 1 ? 's' : ''} remained`
+                              : 'All consultations concluded'}
+                          </div>
+                        </div>
+                      ) : isBeforeShiftToday ? (
+                        <div className="bg-gradient-to-br from-slate-50 to-amber-50/40 border border-amber-100 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
+                          <Clock className="w-10 h-10 text-amber-600/80 mb-2" />
+                          <div className="text-slate-900 font-semibold">Shift Not Started</div>
+                          <div className="text-xs text-muted-foreground mt-1">
+                            {queue.totalWaiting > 0
+                              ? `${queue.totalWaiting} patient${queue.totalWaiting > 1 ? 's' : ''} waiting • Opens at ${formatTime12h(queue.startTime)}`
+                              : `Shift begins today at ${formatTime12h(queue.startTime)}`}
+                          </div>
+                        </div>
+                      ) : !isShiftActive ? (
                         <div className="bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
                           <Clock className="w-10 h-10 text-slate-500 mb-2" />
                           <div className="text-slate-900 font-semibold">Shift Ended</div>
                           <div className="text-xs text-muted-foreground mt-1">
-                            {queue.totalWaiting > 0 ? `${queue.totalWaiting} patients queued for next shift` : 'All consultations wrapped up'}
+                            {queue.totalWaiting > 0 ? `${queue.totalWaiting} unserved patient${queue.totalWaiting > 1 ? 's' : ''} remaining from today's shift` : 'All consultations wrapped up'}
                           </div>
                         </div>
                       ) : (
@@ -588,24 +675,24 @@ export function LiveQueueDisplay() {
                       )}
                     </AnimatePresence>
 
-                    {/* Inline Controls (Only active for today's live shift) */}
+                    {/* Inline Controls */}
                     {isViewingToday ? (
                       <div className="flex flex-wrap items-center justify-between mt-6 gap-2">
                         <div className="flex gap-2">
                           <Button
                             variant="outline"
                             size="sm"
-                            disabled={isProcessing || !queue.currentToken}
+                            disabled={isProcessing || !queue.currentToken || !isShiftActive}
                             onClick={() => handleSkipPatient(queue.doctorId, queue.activeTokenId || undefined)}
-                            className="border-orange-200 text-orange-600 hover:bg-orange-50"
+                            className="border-orange-200 text-orange-600 hover:bg-orange-50 disabled:opacity-40"
                           >
                             {processingAction === `skip-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <SkipForward className="w-4 h-4 mr-2" />}
                             Skip
                           </Button>
                           <Button
                             size="sm"
-                            disabled={isProcessing || (!queue.currentToken && queue.totalWaiting === 0)}
-                            onClick={() => handleNextPatient(queue.doctorId)}
+                            disabled={isProcessing || (!queue.currentToken && (queue.totalWaiting === 0 || !isShiftActive))}
+                            onClick={() => handleNextPatient(queue.doctorId, queue.activeTokenId || undefined)}
                             className="bg-teal-600 hover:bg-teal-700 text-white"
                           >
                             {processingAction === `next-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
@@ -615,17 +702,35 @@ export function LiveQueueDisplay() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          disabled={isProcessing}
+                          disabled={isProcessing || !isShiftActive}
                           onClick={() => handleTogglePause(queue.doctorId)}
-                          className={isPaused ? "text-teal-600" : "text-orange-600"}
+                          className={isPaused ? "text-teal-600 disabled:opacity-40" : "text-orange-600 disabled:opacity-40"}
                         >
                           {processingAction === `pause-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : isPaused ? <Play className="w-4 h-4 mr-1" /> : <Pause className="w-4 h-4 mr-1" />}
                           {isPaused ? 'Resume' : 'Pause'}
                         </Button>
                       </div>
+                    ) : queue.currentToken ? (
+                      /* When viewing a non-current date where a consultation was left in_progress */
+                      <div className="mt-6 flex items-center justify-between gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl">
+                        <div className="text-xs text-amber-800 font-medium">
+                          Consultation left in progress from {format(selectedDate, "PPP")}
+                        </div>
+                        <Button
+                          size="sm"
+                          disabled={isProcessing}
+                          onClick={() => handleNextPatient(queue.doctorId, queue.activeTokenId || undefined)}
+                          className="bg-teal-600 hover:bg-teal-700 text-white shadow-sm"
+                        >
+                          {processingAction === `next-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
+                          {queue.currentToken ? 'Complete & Next' : 'Call Next Patient'}
+                        </Button>
+                      </div>
                     ) : (
                       <div className="mt-6 py-2 px-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500 text-center">
-                        Viewing roster for {format(selectedDate, "PPP")}. Live queue controls are disabled for non-current dates.
+                        {isFutureDate
+                          ? `Viewing future schedule for ${format(selectedDate, "PPP")}. Live queue controls will activate on that day.`
+                          : `Viewing historical roster for ${format(selectedDate, "PPP")}. Live queue controls are disabled for non-current dates.`}
                       </div>
                     )}
                   </div>

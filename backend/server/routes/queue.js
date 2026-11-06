@@ -30,15 +30,6 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     // Determine today in the local clinic/client timezone
     const today = getLocalDate(timeZone);
 
-    // Live execution actions (next-patient, skip-patient, start-queue) are strictly for today's live shift
-    const liveExecutionActions = ['next-patient', 'skip-patient', 'start-queue'];
-    if (appointmentDate && appointmentDate !== today && liveExecutionActions.includes(action)) {
-      return res.status(400).json({
-        success: false,
-        error: `Live queue controls cannot be operated on ${appointmentDate}. Actions can only be performed on today's active shift (${today}).`
-      });
-    }
-
     const queueDate = appointmentDate || today;
     const isTargetingToday = queueDate === today;
 
@@ -83,9 +74,18 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     let queue = queueRow;
 
     // Check if an active consultation is currently in progress
-    // Check both queue.current_token_id AND check if any token in database is in_progress
+    // Check tokenId, queue.current_token_id, AND fallback query in database
     let activeServingToken = null;
-    if (queue?.current_token_id) {
+    if (tokenId) {
+      const { data: directToken } = await queryClient
+        .from('tokens')
+        .select('id, token_number, status')
+        .eq('id', tokenId)
+        .eq('status', 'in_progress')
+        .maybeSingle();
+      activeServingToken = directToken;
+    }
+    if (!activeServingToken && queue?.current_token_id) {
       const { data: ct } = await queryClient
         .from('tokens')
         .select('id, token_number, status')
@@ -100,7 +100,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
         .select('id, token_number, status')
         .eq('doctor_id', doctorId)
         .eq('status', 'in_progress')
-        .eq('appointment_date', today)
+        .eq('appointment_date', queueDate)
         .limit(1)
         .maybeSingle();
       activeServingToken = fallbackToken;
@@ -114,6 +114,20 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     }
 
     const isCurrentlyServing = Boolean(activeServingToken);
+
+    // Live execution actions (next-patient, skip-patient, start-queue) are strictly for today's live shift
+    // EXCEPTION: if a consultation was left in_progress on a past shift/workday, allow next-patient to cleanly complete it
+    const liveExecutionActions = ['next-patient', 'skip-patient', 'start-queue'];
+    if (appointmentDate && appointmentDate !== today && liveExecutionActions.includes(action)) {
+      if (action === 'next-patient' && isCurrentlyServing) {
+        // Allow finishing consultation from a past shift / workday
+      } else {
+        return res.status(400).json({
+          success: false,
+          error: `Live queue controls cannot be operated on ${appointmentDate}. Actions can only be performed on today's active shift (${today}).`
+        });
+      }
+    }
 
     // Doctor availability only blocks today's live queue execution actions
     // But if a token is ALREADY in progress, allow next-patient / completing it!
@@ -131,7 +145,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     }
 
     const restrictedActions = ['start-queue', 'pause-queue', 'next-patient', 'skip-patient'];
-    let isShiftEnded = false;
+    let isShiftEnded = !isTargetingToday; // If targeting a past date/workday, shift is already ended
 
     // Shift boundary checks only apply to today's current wall-clock execution
     if (isTargetingToday && restrictedActions.includes(action)) {
@@ -225,10 +239,14 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     }
 
     if (['next-patient', 'skip-patient'].includes(action) && queue.is_paused) {
-      return res.status(400).json({ 
-        success: false, 
-        error: `Queue is currently paused.` 
-      });
+      if (action === 'next-patient' && isCurrentlyServing) {
+        // Allow completing the active consultation even when paused
+      } else {
+        return res.status(400).json({ 
+          success: false, 
+          error: `Queue is currently paused.` 
+        });
+      }
     }
 
     let message = '';
@@ -309,11 +327,12 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
 
     if (action === 'next-patient') {
       // Complete specifically the current active token if one is being served
-      if (queue.current_token_id) {
+      const tokenToCompleteId = activeServingToken?.id || queue.current_token_id;
+      if (tokenToCompleteId) {
         await queryClient
           .from('tokens')
           .update({ status: 'completed', updated_at: new Date().toISOString() })
-          .eq('id', queue.current_token_id)
+          .eq('id', tokenToCompleteId)
           .eq('status', 'in_progress');
       } else {
         // Fallback: If current_token_id wasn't set, complete at most one in_progress token
@@ -322,7 +341,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
           .select('id')
           .eq('doctor_id', doctorId)
           .eq('status', 'in_progress')
-          .eq('appointment_date', today)
+          .eq('appointment_date', queueDate)
           .limit(1)
           .maybeSingle();
 
@@ -334,14 +353,14 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
         }
       }
 
-      // If shift has ended, do NOT pull in any new waiting patients (Zero Accidental Overtime)
-      // Cleanly complete the ongoing consultation and close the queue for today.
+      // If shift has ended or workday is over, do NOT pull in any new waiting patients (Zero Accidental Overtime)
+      // Cleanly complete the ongoing consultation and close the queue.
       if (isShiftEnded) {
         await queryClient
           .from('queues')
           .update({ current_token_id: null, is_active: false, updated_at: new Date().toISOString() })
           .eq('id', queue.id);
-        message = `Consultation completed for ${doctor.name}. Doctor's shift has ended for today.`;
+        message = `Consultation completed for ${doctor.name}. Doctor's shift has ended.`;
       } else {
         const { data: nextToken } = await queryClient
           .from('tokens')
@@ -394,14 +413,14 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
       .select('id', { count: 'exact', head: true })
       .eq('doctor_id', doctorId)
       .eq('status', 'waiting')
-      .eq('appointment_date', today);
+      .eq('appointment_date', queueDate);
 
     const { data: currentToken } = await queryClient
       .from('tokens')
       .select('id, token_number, walk_in_patient_name, status, profiles(name)')
       .eq('doctor_id', doctorId)
       .in('status', ['in_progress', 'waiting'])
-      .eq('appointment_date', today)
+      .eq('appointment_date', queueDate)
       .order('token_number', { ascending: true })
       .limit(1)
       .single();
@@ -471,6 +490,9 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
 
     if (redisClient && redisClient.status === 'ready') {
       const keysToDelete = [
+        `tokens:doctor:${doctorId}:${queueDate}`,
+        `tokens:clinic:${clinicId}:${queueDate}`,
+        `stats:clinic:${clinicId}:${queueDate}`,
         `tokens:doctor:${doctorId}:${today}`,
         `tokens:clinic:${clinicId}:${today}`,
         `stats:clinic:${clinicId}:${today}`

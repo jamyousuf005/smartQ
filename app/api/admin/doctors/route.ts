@@ -1,4 +1,4 @@
-  import { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { format12HourTime, isDoctorWorkingOnDate, getClinicDate } from '@/lib/utils/time';
 import { z } from 'zod';
@@ -39,7 +39,7 @@ import redis from '@/lib/redis';
 export async function GET() {
   try {
     const supabase = await createClient();
-    
+
     // Step 1: Get user authentication session
     const { data: { user } } = await supabase.auth.getUser();
 
