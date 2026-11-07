@@ -1,3 +1,5 @@
+import './instrument.js';
+import * as Sentry from '@sentry/node';
 import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
@@ -71,8 +73,14 @@ if (process.env.REDIS_URL) {
     const pubClient = new Redis(process.env.REDIS_URL, redisOptions);
     const subClient = pubClient.duplicate();
     
-    pubClient.on('error', (err) => console.error('Redis Pub Client Error:', err.message || err));
-    subClient.on('error', (err) => console.error('Redis Sub Client Error:', err.message || err));
+    pubClient.on('error', (err) => {
+      console.error('Redis Pub Client Error:', err.message || err);
+      if (process.env.SENTRY_DSN) Sentry.captureException(err);
+    });
+    subClient.on('error', (err) => {
+      console.error('Redis Sub Client Error:', err.message || err);
+      if (process.env.SENTRY_DSN) Sentry.captureException(err);
+    });
 
     io.adapter(createAdapter(pubClient, subClient));
     console.log('🔗 Redis Pub/Sub Adapter connected to Socket.io');
@@ -96,6 +104,11 @@ app.use('/api/admin/doctors', doctorsRouter);
 
 io.on('connection', (socket) => {
   console.log(`⚡ Socket connected: ${socket.id}`);
+
+  socket.on('error', (err) => {
+    console.error(`Socket error on ${socket.id}:`, err);
+    if (process.env.SENTRY_DSN) Sentry.captureException(err);
+  });
 
   // Room subscriptions
   socket.on('join:clinic', (clinicId) => {
@@ -165,19 +178,49 @@ app.get('/api/express/health', (req, res) => {
   res.json({ status: 'online', service: 'ClinicQ WebSocket & Express API Server', port: PORT });
 });
 
+// Phase 4: Dev-only Sentry verification endpoint
+app.get('/api/express/debug-sentry', (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'Endpoint disabled in production' });
+  }
+
+  const testError = new Error('Verification: Sentry Express backend test error');
+  if (process.env.SENTRY_DSN) {
+    Sentry.captureException(testError, {
+      tags: { layer: 'express-backend', test: 'verification' },
+      extra: { timestamp: new Date().toISOString() },
+    });
+  }
+
+  return res.json({
+    status: 'ok',
+    message: 'Express test error captured to Sentry (dev only). Check your Sentry Issues dashboard.',
+    sentryConfigured: Boolean(process.env.SENTRY_DSN),
+  });
+});
+
+// Sentry error handler (must be before any default custom error handlers)
+if (process.env.SENTRY_DSN) {
+  Sentry.setupExpressErrorHandler(app);
+}
+
+// Global safety net to prevent the entire server from crashing on unhandled Redis/Socket errors
+process.on('uncaughtException', (err) => {
+  console.error('🚨 [Safety Net] Caught Unhandled Exception:', err.message);
+  if (process.env.SENTRY_DSN) Sentry.captureException(err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('🚨 [Safety Net] Caught Unhandled Rejection:', reason);
+  if (process.env.SENTRY_DSN) {
+    Sentry.captureException(reason instanceof Error ? reason : new Error(String(reason)));
+  }
+});
+
 // Vercel relies on exporting the server instance instead of listening
 if (!process.env.VERCEL) {
   server.listen(PORT, () => {
     console.log(`🚀 ClinicQ WebSocket & API Server running on port ${PORT}`);
   });
 }
-
-// Global safety net to prevent the entire server from crashing on unhandled Redis/Socket errors
-process.on('uncaughtException', (err) => {
-  console.error('🚨 [Safety Net] Caught Unhandled Exception:', err.message);
-});
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('🚨 [Safety Net] Caught Unhandled Rejection:', reason);
-});
 
 export default server;

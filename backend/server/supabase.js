@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { setSentryAuthContext } from './observability.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,6 +64,7 @@ export const requireAuth = async (req, res, next) => {
 
     req.user = user;
     req.supabase = supabase;
+    setSentryAuthContext(user);
     next();
   } catch (err) {
     return res.status(401).json({ success: false, error: 'Unauthorized: Authentication failed' });
@@ -113,6 +115,7 @@ export const requireAdmin = async (req, res, next) => {
     }
 
     req.profile = profile;
+    setSentryAuthContext(req.user, profile.clinic_id);
     next();
   } catch (err) {
     return res.status(500).json({ success: false, error: 'Internal authorization error' });

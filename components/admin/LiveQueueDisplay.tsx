@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useState, useEffect } from 'react';
+import * as Sentry from '@sentry/nextjs';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   User, Clock, Users, Pause, Play, CheckCircle2, 
@@ -45,7 +46,7 @@ interface LiveDoctorQueueCard {
   image: string;
 }
 
-export function LiveQueueDisplay() {
+function LiveQueueDisplayInternal() {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [doctors, setDoctors] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
@@ -794,5 +795,28 @@ export function LiveQueueDisplay() {
         </div>
       )}
     </div>
+  );
+}
+
+export function LiveQueueDisplay() {
+  return (
+    <Sentry.ErrorBoundary
+      fallback={({ error, resetError }) => (
+        <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-center space-y-3">
+          <h3 className="text-base font-semibold text-red-800">Live Queue Display Encountered an Issue</h3>
+          <p className="text-sm text-red-600">The error has been reported to Sentry monitoring.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => resetError()}
+            className="border-red-300 text-red-700 hover:bg-red-100"
+          >
+            Reload Queue Display
+          </Button>
+        </div>
+      )}
+    >
+      <LiveQueueDisplayInternal />
+    </Sentry.ErrorBoundary>
   );
 }

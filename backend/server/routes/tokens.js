@@ -1,6 +1,7 @@
 import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
+import { executeMonitoredRpc } from '../observability.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
 import { format12HourTime, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime, DEFAULT_CLINIC_TIMEZONE } from '../utils/time.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
@@ -76,7 +77,7 @@ const validateBookingDate = (targetDate, doctorWorkingDays, clinicWorkingDays = 
 };
 
 const bookTokenAtomically = async (queryClient, payload) => {
-  const { data, error } = await queryClient.rpc('book_token', {
+  const { data, error } = await executeMonitoredRpc(queryClient, 'book_token', {
     p_clinic_id: payload.clinicId,
     p_doctor_id: payload.doctorId,
     p_patient_id: payload.patientId ?? null,
