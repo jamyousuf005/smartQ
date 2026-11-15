@@ -26,11 +26,13 @@ function checkPasswordStrength(password: string) {
 export default function CustomSignUp({
   onSignInClick,
   onBack,
-  asCard = false
+  asCard = false,
+  onPendingVerificationChange,
 }: {
   onSignInClick?: () => void;
   onBack?: () => void;
   asCard?: boolean;
+  onPendingVerificationChange?: (pending: boolean, changeEmailHandler: () => void) => void;
 }) {
   const supabase = createClient();
   const [name, setName] = useState("");
@@ -102,6 +104,18 @@ export default function CustomSignUp({
           router.push("/auth-callback");
         } else {
           setPendingVerification(true);
+          if (onPendingVerificationChange) {
+            onPendingVerificationChange(true, () => {
+              setPendingVerification(false);
+              if (onPendingVerificationChange) onPendingVerificationChange(false, () => {});
+              if (typeof window !== 'undefined') {
+                window.history.pushState({ step: 'sign-up' }, '', '/?step=sign-up');
+              }
+            });
+          }
+          if (typeof window !== 'undefined') {
+            window.history.pushState({ step: 'verify' }, '', '/?step=verify');
+          }
         }
       }
     } catch (err: any) {
@@ -253,7 +267,7 @@ export default function CustomSignUp({
         <Button
           type="submit"
           disabled={isLoading}
-          className="w-full h-11 rounded-xl bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white font-semibold shadow-lg shadow-teal-500/20 active:scale-[0.99] transition-all mt-1"
+          className="w-full h-11 rounded-xl bg-teal-500  hover:bg-teal-600 text-white font-semibold shadow-lg shadow-teal-500/20 active:scale-[0.99] transition-all mt-1"
         >
           {isLoading ? 'Creating account...' : 'Create Account'}
         </Button>
@@ -294,7 +308,16 @@ export default function CustomSignUp({
           onVerify={onPressVerify}
           error={error}
           loading={isLoading}
-          onChangeEmail={() => setPendingVerification(false)}
+          onChangeEmail={() => {
+            setPendingVerification(false);
+            if (onPendingVerificationChange) {
+              onPendingVerificationChange(false, () => {});
+            }
+            if (typeof window !== 'undefined') {
+              window.history.pushState({ step: 'sign-up' }, '', '/?step=sign-up');
+            }
+          }}
+          asCard={asCard}
         />
       )}
 

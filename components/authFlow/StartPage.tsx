@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
+import { Button } from '@/components/ui/button';
 import CustomSignUp from './CustomSignUp';
 import CustomSignIn from './CustomSignIn';
 import CustomForgotPassword from './CustomForgotPassword';
@@ -27,27 +28,50 @@ export default function StartPage() {
 
   const [step, setStep] = useState<FlowStep>('sign-in');
   const [authError, setAuthError] = useState('');
+  const [verifyState, setVerifyState] = useState<{ isPending: boolean; changeEmail: () => void }>({
+    isPending: false,
+    changeEmail: () => {},
+  });
 
+  // Navigate to step and synchronize URL with browser history
+  const navigateToStep = (newStep: FlowStep) => {
+    setStep(newStep);
+    if (typeof window !== 'undefined') {
+      const url = newStep === 'sign-in' ? '/' : `/?step=${newStep}`;
+      window.history.pushState({ step: newStep }, '', url);
+    }
+  };
+
+  // Sync initial URL and listen for browser Back/Forward arrow clicks (popstate)
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const stepParam = params.get('step') as FlowStep;
-      const errorParam = params.get('error');
+      const readUrlStep = () => {
+        const params = new URLSearchParams(window.location.search);
+        const stepParam = params.get('step') as FlowStep;
+        if (stepParam && ['sign-in', 'sign-up', 'forgot-password'].includes(stepParam)) {
+          setStep(stepParam);
+        } else {
+          setStep('sign-in');
+        }
+      };
 
-      if (stepParam && ['sign-in', 'sign-up', 'forgot-password'].includes(stepParam)) {
-        setStep(stepParam);
-      }
+      // Read step on initial mount / refresh
+      readUrlStep();
 
+      const errorParam = new URLSearchParams(window.location.search).get('error');
       if (errorParam === 'role_mismatch') {
         setAuthError('Please use a different email for admin access, or contact an administrator to upgrade your role.');
       } else if (errorParam === 'sync_failed') {
         setAuthError('Something went wrong while setting up your account. Please try again.');
       }
 
-      // Clean URL params after reading
-      if (stepParam || errorParam) {
-        window.history.replaceState({}, '', '/');
-      }
+      // Handle browser back/forward buttons
+      const handlePopState = () => {
+        readUrlStep();
+      };
+
+      window.addEventListener('popstate', handlePopState);
+      return () => window.removeEventListener('popstate', handlePopState);
     }
   }, []);
 
@@ -74,24 +98,40 @@ export default function StartPage() {
   switch (step) {
     case 'sign-up':
       return (
-        <AuthSplitLayout>
+        <AuthSplitLayout
+          imageSrc="/clinicq-signup.jpg"
+          imageAlt="ClinicQ Receptionist Welcoming Patients"
+          onBack={verifyState.isPending ? verifyState.changeEmail : undefined}
+          backLabel={verifyState.isPending ? "Change email" : undefined}
+        >
           <CustomSignUp
             asCard
-            onSignInClick={() => setStep('sign-in')}
-            onBack={() => setStep('sign-in')}
+            onSignInClick={() => navigateToStep('sign-in')}
+            onBack={() => navigateToStep('sign-in')}
+            onPendingVerificationChange={(pending, changeEmailHandler) => {
+              setVerifyState({ isPending: pending, changeEmail: changeEmailHandler });
+            }}
           />
         </AuthSplitLayout>
       );
     case 'forgot-password':
-      return <CustomForgotPassword onBack={() => setStep('sign-in')} />;
+      return (
+        <AuthSplitLayout
+          imageSrc="/clinicq-forgot-password.jpg"
+          imageAlt="ClinicQ Receptionist - Forgot Password Help"
+          onBack={() => navigateToStep('sign-in')}
+        >
+          <CustomForgotPassword asCard onBack={() => navigateToStep('sign-in')} />
+        </AuthSplitLayout>
+      );
     case 'sign-in':
     default:
       return (
-        <AuthSplitLayout>
+        <AuthSplitLayout imageSrc="/clinicq-signin.jpg" imageAlt="ClinicQ Receptionist at Clinic Desk">
           <CustomSignIn
             asCard
-            onSignUpClick={() => setStep('sign-up')}
-            onForgotPasswordClick={() => setStep('forgot-password')}
+            onSignUpClick={() => navigateToStep('sign-up')}
+            onForgotPasswordClick={() => navigateToStep('forgot-password')}
           />
         </AuthSplitLayout>
       );
@@ -102,25 +142,49 @@ export default function StartPage() {
 // Sub-components: Shared Split Layout
 // ----------------------------------------------------------------------
 
-function AuthSplitLayout({ children }: { children: React.ReactNode }) {
+function AuthSplitLayout({
+  children,
+  imageSrc,
+  imageAlt,
+  onBack,
+  backLabel = "Back to Sign In",
+}: {
+  children: React.ReactNode;
+  imageSrc: string;
+  imageAlt: string;
+  onBack?: () => void;
+  backLabel?: string;
+}) {
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col md:flex-row bg-white">
       {/* Left Column: Full-height 3D Clinic Illustration */}
       <div className="hidden md:block md:w-1/2 h-full relative overflow-hidden bg-slate-900 border-r border-gray-100">
         <img
-          src="/clinicq-reception.jpg"
-          alt="ClinicQ Receptionist at Clinic Desk"
-          className="absolute inset-0 w-full h-full object-cover object-center"
+          src={imageSrc}
+          alt={imageAlt}
+          className="absolute inset-0 w-full h-full object-cover object-top"
+          style={{ imageRendering: 'auto' }}
         />
       </div>
 
       {/* Right Column: Dynamic Auth Form (Sign In / Create Account) */}
-      <div className="w-full md:w-1/2 h-full bg-gradient-to-br from-teal-50/70 via-cyan-50/50 to-emerald-50/60 px-6 py-5 sm:px-10 sm:py-6 lg:px-16 lg:py-8 flex flex-col justify-between overflow-hidden relative">
-        {/* Soft background ambient blur circles for modern depth */}
-        <div className="absolute top-0 right-0 w-80 h-80 bg-teal-200/30 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
-        <div className="absolute bottom-0 left-0 w-80 h-80 bg-cyan-200/25 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20" />
-
-        <div className="relative z-10" />
+      <div className="w-full md:w-1/2 h-full bg-white px-6 py-5 sm:px-10 sm:py-6 lg:px-16 lg:py-8 flex flex-col justify-between overflow-hidden relative">
+        {/* Top Header Row: Sits right in the seam between image and right panel */}
+        <div className="relative z-10 h-7 flex items-center">
+          {onBack && (
+            <Button
+              variant="link"
+              type="button"
+              onClick={onBack}
+              className="text-xs text-teal-600 hover:text-teal-700 font-semibold px-0 h-auto inline-flex items-center cursor-pointer group"
+            >
+              <span className="p-1.5 rounded-lg group-hover:bg-teal-50 mr-1 text-teal-600 transition-colors">
+                ←
+              </span>
+              {backLabel}
+            </Button>
+          )}
+        </div>
 
         {/* Center Auth Content */}
         <div className="w-full max-w-md mx-auto my-auto relative z-10">
@@ -128,9 +192,9 @@ function AuthSplitLayout({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Footer info */}
-        <div className="text-center text-xs text-slate-500 pt-2 border-t border-teal-200/50 shrink-0 relative z-10">
+        <div className="text-center text-xs text-slate-400 pt-2 border-t border-gray-100 shrink-0 relative z-10">
           Need assistance? Contact{' '}
-          <span className="text-teal-700 font-semibold">ClinicQ Support</span>
+          <span className="text-teal-600 font-semibold">ClinicQ Support</span>
         </div>
       </div>
     </div>

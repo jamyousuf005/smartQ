@@ -140,7 +140,7 @@ export default function CustomSignIn({
         <Button
           type="submit"
           disabled={isLoading}
-          className="w-full h-11 rounded-xl bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white font-semibold shadow-lg shadow-teal-500/20 active:scale-[0.99] transition-all mt-1"
+          className="w-full h-11 rounded-xl bg-teal-500 hover:bg-teal-600 text-white font-semibold shadow-lg shadow-teal-500/20 active:scale-[0.99] transition-all mt-1"
         >
           {isLoading ? 'Signing in...' : 'Sign In'}
         </Button>

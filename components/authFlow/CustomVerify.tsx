@@ -11,7 +11,16 @@ import {
 } from '@/components/ui/input-otp';
 import { createClient } from '@/lib/supabase/client';
 
-export default function CustomVerify({ email, code, setCode, onVerify, error, loading, onChangeEmail }: any) {
+export default function CustomVerify({
+  email,
+  code,
+  setCode,
+  onVerify,
+  error,
+  loading,
+  onChangeEmail,
+  asCard = false
+}: any) {
   const supabase = createClient();
   const [timer, setTimer] = useState(59);
   const [canResend, setCanResend] = useState(false);
@@ -44,6 +53,91 @@ export default function CustomVerify({ email, code, setCode, onVerify, error, lo
     }
   };
 
+  const formContent = (
+    <div className={asCard ? "w-full max-w-sm mx-auto" : "bg-white rounded-3xl shadow-xl p-8"}>
+      {/* Back / Change email button when NOT embedded asCard in split layout */}
+      {!asCard && onChangeEmail && (
+        <button
+          type="button"
+          onClick={onChangeEmail}
+          className="inline-flex items-center text-xs font-medium text-gray-500 hover:text-teal-600 transition-colors mb-6 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4 mr-1.5" />
+          Change email
+        </button>
+      )}
+
+      {/* Heading */}
+      <div className="mb-6 text-center md:text-left">
+        <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight mb-2">
+          Verify your email
+        </h1>
+        <p className="text-xs sm:text-sm text-gray-500">
+          We&apos;ve sent a 6-digit confirmation code to <span className="font-semibold text-gray-800">{email}</span>
+        </p>
+      </div>
+
+      <form onSubmit={onVerify} className="flex flex-col items-center space-y-5">
+        <InputOTP
+          maxLength={6}
+          value={code}
+          onChange={(value) => {
+            setCode(value);
+          }}
+        >
+          <InputOTPGroup className="gap-2">
+            <InputOTPSlot index={0} className="w-10 h-11 text-base border rounded-lg" />
+            <InputOTPSlot index={1} className="w-10 h-11 text-base border rounded-lg" />
+            <InputOTPSlot index={2} className="w-10 h-11 text-base border rounded-lg" />
+            <InputOTPSlot index={3} className="w-10 h-11 text-base border rounded-lg" />
+            <InputOTPSlot index={4} className="w-10 h-11 text-base border rounded-lg" />
+            <InputOTPSlot index={5} className="w-10 h-11 text-base border rounded-lg" />
+          </InputOTPGroup>
+        </InputOTP>
+
+        {error && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl w-full">
+            <p className="text-xs text-red-600 text-center font-medium">{error}</p>
+          </div>
+        )}
+
+        {/* Timer / Resend */}
+        <div className="text-xs text-gray-500">
+          {canResend ? (
+            <Button
+              variant="link"
+              type="button"
+              onClick={handleResend}
+              className="text-teal-600 hover:text-teal-700 font-semibold px-1 h-auto text-xs"
+            >
+              Resend code
+            </Button>
+          ) : (
+            <span>
+              Resend code in{' '}
+              <span className="font-semibold text-gray-700">0:{timer.toString().padStart(2, '0')}</span>
+            </span>
+          )}
+        </div>
+
+        {/* Verify button */}
+        <div className="w-full">
+          <Button
+            type="submit"
+            disabled={code.length !== 6 || loading}
+            className="w-full h-11 bg-teal-500 hover:bg-teal-600 text-white rounded-xl shadow-md font-medium text-sm transition-all"
+          >
+            {loading ? 'Verifying...' : 'Verify Email'}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+
+  if (asCard) {
+    return formContent;
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
       <motion.div
@@ -64,91 +158,13 @@ export default function CustomVerify({ email, code, setCode, onVerify, error, lo
             Verify your email
           </h1>
           <p className="text-gray-600">
-            We've sent a 6-digit code to<br />
+            We&apos;ve sent a 6-digit code to<br />
             <span className="font-medium text-gray-900">{email}</span>
           </p>
         </div>
 
-        {/* OTP Input */}
-        <div className="bg-white rounded-3xl shadow-xl p-8">
-          <form onSubmit={onVerify} className="flex flex-col items-center space-y-6">
-            <InputOTP
-              maxLength={6}
-              value={code}
-              onChange={(value) => {
-                console.log('[OTP] Code changed:', value);
-                setCode(value);
-              }}
-              onComplete={(value) => {
-                console.log('[OTP] Code complete:', value);
-              }}
-            >
-              <InputOTPGroup className="gap-2">
-                <InputOTPSlot index={0} className="w-12 h-12 text-lg border rounded-md" />
-                <InputOTPSlot index={1} className="w-12 h-12 text-lg border rounded-md" />
-                <InputOTPSlot index={2} className="w-12 h-12 text-lg border rounded-md" />
-                <InputOTPSlot index={3} className="w-12 h-12 text-lg border rounded-md" />
-                <InputOTPSlot index={4} className="w-12 h-12 text-lg border rounded-md" />
-                <InputOTPSlot index={5} className="w-12 h-12 text-lg border rounded-md" />
-              </InputOTPGroup>
-            </InputOTP>
-            
-            {/* Debug: Show current code value */}
-            {process.env.NODE_ENV === 'development' && (
-              <p className="text-xs text-gray-400">Debug: Code entered: {code || 'none'}</p>
-            )}
-
-            {error && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-lg w-full">
-                <p className="text-sm text-red-600 text-center font-medium">{error}</p>
-                <p className="text-xs text-red-500 text-center mt-1">
-                  Make sure you entered the 6-digit code from your email correctly.
-                </p>
-              </div>
-            )}
-
-            {/* Timer / Resend */}
-            <div className="text-sm text-gray-600">
-              {canResend ? (
-                <Button
-                  variant="link"
-                  type="button"
-                  onClick={handleResend}
-                  className="text-teal-600 hover:text-teal-700 font-medium px-1 h-auto"
-                >
-                  Resend code
-                </Button>
-              ) : (
-                <span>
-                  Resend code in{' '}
-                  <span className="font-medium">0:{timer.toString().padStart(2, '0')}</span>
-                </span>
-              )}
-            </div>
-
-            {/* Verify button */}
-            <div className="space-y-3 w-full">
-              <Button
-                type="submit"
-                disabled={code.length !== 6 || loading}
-                className="w-full h-12 bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white disabled:opacity-50"
-              >
-                {loading ? 'Verifying...' : 'Verify'}
-              </Button>
-
-              {/* Change email */}
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={onChangeEmail}
-                className="w-full"
-              >
-                <ArrowLeft className="w-4 h-4 mr-2" />
-                Change email
-              </Button>
-            </div>
-          </form>
-        </div>
+        {/* OTP Input Card */}
+        {formContent}
       </motion.div>
     </div>
   );
