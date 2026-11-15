@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:backend": "npm --prefix backend/server run dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -25,6 +26,7 @@
     "clsx": "^2.1.1",
     "cn": "^0.4.0",
     "cors": "^2.8.6",
+    "country-state-city": "^3.2.1",
     "date-fns": "^4.4.0",
     "express": "^5.2.1",
     "input-otp": "^1.4.2",

@@ -3,20 +3,13 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, ArrowRight, Heart, Calendar, Users, Smile, Sparkles, Shield } from 'lucide-react';
-
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import CustomSignUp from './CustomSignUp';
 import CustomSignIn from './CustomSignIn';
 import CustomForgotPassword from './CustomForgotPassword';
-import GoogleAuthButton from './GoogleAuthButton';
-import { LoadingScreen } from '@/components/ui/LoadingScreen';
 
 // Types
-type FlowStep = 'splash' | 'slides' | 'name-entry' | 'hello' | 'auth-landing' | 'admin-auth-landing' | 'sign-in' | 'sign-up' | 'forgot-password';
+type FlowStep = 'sign-in' | 'sign-up' | 'forgot-password';
 
 // Component: StartPage (Main Orchestrator)
 export default function StartPage() {
@@ -32,8 +25,7 @@ export default function StartPage() {
     });
   }, [supabase]);
 
-  const [step, setStep] = useState<FlowStep>('splash');
-  const [userName, setUserName] = useState('');
+  const [step, setStep] = useState<FlowStep>('sign-in');
   const [authError, setAuthError] = useState('');
 
   useEffect(() => {
@@ -41,17 +33,9 @@ export default function StartPage() {
       const params = new URLSearchParams(window.location.search);
       const stepParam = params.get('step') as FlowStep;
       const errorParam = params.get('error');
-      
-      const savedStep = sessionStorage.getItem('clinicq_auth_step') as FlowStep;
-      const hasSeenOnboarding = localStorage.getItem('hasSeenOnboarding');
 
-      if (stepParam) {
+      if (stepParam && ['sign-in', 'sign-up', 'forgot-password'].includes(stepParam)) {
         setStep(stepParam);
-        sessionStorage.setItem('clinicq_auth_step', stepParam);
-      } else if (savedStep && !['splash', 'slides', 'name-entry', 'hello'].includes(savedStep)) {
-        setStep(savedStep);
-      } else if (hasSeenOnboarding === 'true') {
-        setStep('auth-landing');
       }
 
       if (errorParam === 'role_mismatch') {
@@ -59,23 +43,13 @@ export default function StartPage() {
       } else if (errorParam === 'sync_failed') {
         setAuthError('Something went wrong while setting up your account. Please try again.');
       }
-      
+
       // Clean URL params after reading
       if (stepParam || errorParam) {
         window.history.replaceState({}, '', '/');
       }
     }
   }, []);
-
-  // Save step to sessionStorage whenever it changes
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem('clinicq_auth_step', step);
-      if (['auth-landing', 'sign-in', 'sign-up', 'admin-auth-landing'].includes(step)) {
-        localStorage.setItem('hasSeenOnboarding', 'true');
-      }
-    }
-  }, [step]);
 
   // Handle redirect if already signed in
   useEffect(() => {
@@ -96,291 +70,69 @@ export default function StartPage() {
     );
   }
 
-  const handleRoleSelection = async (role: 'patient' | 'admin', action: 'sign-in' | 'sign-up' | 'google') => {
-    localStorage.setItem('selectedRole', role);
-    if (action === 'sign-in' || action === 'sign-up') {
-      setStep(action);
-    } else {
-      setStep('sign-in');
-    }
-  };
-
   // Render current step
   switch (step) {
-    case 'splash':
-      return <SplashScreen onGetStarted={() => setStep('slides')} />;
-    case 'slides':
-      return <OnboardingSlides onComplete={() => setStep('name-entry')} onBack={() => setStep('splash')} />;
-    case 'name-entry':
-      return <InteractiveNameEntry onContinue={(name) => { setUserName(name); setStep('hello'); }} />;
-    case 'hello':
-      return <PersonalizedHello name={userName} onContinue={() => setStep('auth-landing')} />;
-    case 'auth-landing':
-    case 'admin-auth-landing':
-      return (
-        <AdminAuthLanding
-          onSignIn={() => { setAuthError(''); handleRoleSelection('admin', 'sign-in'); }}
-          onSignUp={() => { setAuthError(''); handleRoleSelection('admin', 'sign-up'); }}
-          onGoogleSignIn={() => { setAuthError(''); localStorage.setItem('selectedRole', 'admin'); }}
-          error={authError}
-        />
-      );
-    case 'sign-in':
-      return (
-        <CustomSignIn
-          onSignUpClick={() => setStep('sign-up')}
-          onForgotPasswordClick={() => setStep('forgot-password')}
-          onBack={() => setStep('auth-landing')}
-        />
-      );
     case 'sign-up':
       return (
-        <CustomSignUp
-          onSignInClick={() => setStep('sign-in')}
-          onBack={() => setStep('auth-landing')}
-        />
+        <AuthSplitLayout>
+          <CustomSignUp
+            asCard
+            onSignInClick={() => setStep('sign-in')}
+            onBack={() => setStep('sign-in')}
+          />
+        </AuthSplitLayout>
       );
     case 'forgot-password':
       return <CustomForgotPassword onBack={() => setStep('sign-in')} />;
+    case 'sign-in':
     default:
-      return <SplashScreen onGetStarted={() => setStep('slides')} />;
+      return (
+        <AuthSplitLayout>
+          <CustomSignIn
+            asCard
+            onSignUpClick={() => setStep('sign-up')}
+            onForgotPasswordClick={() => setStep('forgot-password')}
+          />
+        </AuthSplitLayout>
+      );
   }
 }
 
 // ----------------------------------------------------------------------
-// Sub-components
+// Sub-components: Shared Split Layout
 // ----------------------------------------------------------------------
 
-function SplashScreen({ onGetStarted }: { onGetStarted: () => void }) {
+function AuthSplitLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex flex-col items-center justify-between p-6">
-      <div className="flex-1 flex items-center justify-center">
-        <motion.div
-          initial={{ scale: 0, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 260, damping: 20, delay: 0.1 }}
-          className="text-center"
-        >
-          <div className="w-24 h-24 bg-gradient-to-br from-teal-500 to-blue-600 rounded-3xl flex items-center justify-center mx-auto shadow-2xl mb-6">
-            <Heart className="w-12 h-12 text-white" />
-          </div>
-          <motion.h1
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-            className="text-4xl text-gray-900 mb-3 font-bold"
-          >
-            ClinicQ
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-            className="text-lg text-gray-600"
-          >
-            Your health, simplified
-          </motion.p>
-        </motion.div>
+    <div className="h-screen w-screen overflow-hidden flex flex-col md:flex-row bg-white">
+      {/* Left Column: Full-height 3D Clinic Illustration */}
+      <div className="hidden md:block md:w-1/2 h-full relative overflow-hidden bg-slate-900 border-r border-gray-100">
+        <img
+          src="/clinicq-reception.jpg"
+          alt="ClinicQ Receptionist at Clinic Desk"
+          className="absolute inset-0 w-full h-full object-cover object-center"
+        />
       </div>
 
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.5 }}
-        className="flex gap-2 mb-6"
-      >
-        <motion.div animate={{ scale: [1, 1.2, 1] }} transition={{ repeat: Infinity, duration: 1.5 }} className="w-2 h-2 rounded-full bg-teal-600" />
-        <div className="w-2 h-2 rounded-full bg-gray-300" />
-        <div className="w-2 h-2 rounded-full bg-gray-300" />
-      </motion.div>
+      {/* Right Column: Dynamic Auth Form (Sign In / Create Account) */}
+      <div className="w-full md:w-1/2 h-full bg-gradient-to-br from-teal-50/70 via-cyan-50/50 to-emerald-50/60 px-6 py-5 sm:px-10 sm:py-6 lg:px-16 lg:py-8 flex flex-col justify-between overflow-hidden relative">
+        {/* Soft background ambient blur circles for modern depth */}
+        <div className="absolute top-0 right-0 w-80 h-80 bg-teal-200/30 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
+        <div className="absolute bottom-0 left-0 w-80 h-80 bg-cyan-200/25 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20" />
 
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} className="w-full max-w-md">
-        <Button onClick={onGetStarted} className="w-full h-14 text-lg bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white rounded-xl">
-          Get Started
-        </Button>
-      </motion.div>
-    </div>
-  );
-}
+        <div className="relative z-10" />
 
-const slides = [
-  { id: 1, icon: Heart, title: 'Smarter clinic management', description: 'Everything you need to manage your healthcare in one place', color: 'from-teal-100 to-teal-200', iconColor: 'text-teal-600' },
-  { id: 2, icon: Calendar, title: 'Book, manage, and track — all in one place', description: 'Schedule appointments, track tokens, and manage your health records seamlessly', color: 'from-blue-100 to-blue-200', iconColor: 'text-blue-600' },
-  { id: 3, icon: Users, title: 'Built for patients and clinics alike', description: 'A comprehensive platform designed for everyone in the healthcare ecosystem', color: 'from-purple-100 to-purple-200', iconColor: 'text-purple-600' },
-];
-
-function OnboardingSlides({ onComplete, onBack }: { onComplete: () => void; onBack: () => void }) {
-  const [currentSlide, setCurrentSlide] = useState(0);
-  const isLastSlide = currentSlide === slides.length - 1;
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex flex-col p-6">
-      <div className="flex-1 flex flex-col items-center justify-center max-w-md mx-auto w-full">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={currentSlide}
-            initial={{ opacity: 0, x: 100 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -100 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="w-full"
-          >
-            <div className="flex justify-center mb-12">
-              <div className={`w-32 h-32 bg-gradient-to-br ${slides[currentSlide].color} rounded-3xl flex items-center justify-center`}>
-                {(() => {
-                  const Icon = slides[currentSlide].icon;
-                  return <Icon className={`w-16 h-16 ${slides[currentSlide].iconColor}`} />;
-                })()}
-              </div>
-            </div>
-            <div className="text-center space-y-4 mb-12">
-              <h1 className="text-3xl font-bold text-gray-900 leading-tight">{slides[currentSlide].title}</h1>
-              <p className="text-lg text-gray-600 leading-relaxed">{slides[currentSlide].description}</p>
-            </div>
-          </motion.div>
-        </AnimatePresence>
-      </div>
-
-      <div className="max-w-md mx-auto w-full space-y-6">
-        <div className="flex justify-center gap-2">
-          {slides.map((_, index) => (
-            <div key={index} className={`h-2 rounded-full transition-all ${index === currentSlide ? 'w-8 bg-teal-600' : 'w-2 bg-gray-300'}`} />
-          ))}
+        {/* Center Auth Content */}
+        <div className="w-full max-w-md mx-auto my-auto relative z-10">
+          {children}
         </div>
-        <div className="flex items-center justify-between">
-          <Button variant="ghost" onClick={() => currentSlide === 0 ? onBack() : setCurrentSlide(currentSlide - 1)} className="flex items-center gap-2">
-            <ArrowLeft className="w-5 h-5" /> Back
-          </Button>
-          <Button onClick={() => isLastSlide ? onComplete() : setCurrentSlide(currentSlide + 1)} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white px-8 h-12">
-            {isLastSlide ? "Let's set you up" : 'Next'} <ArrowRight className="w-5 h-5" />
-          </Button>
+
+        {/* Footer info */}
+        <div className="text-center text-xs text-slate-500 pt-2 border-t border-teal-200/50 shrink-0 relative z-10">
+          Need assistance? Contact{' '}
+          <span className="text-teal-700 font-semibold">ClinicQ Support</span>
         </div>
-        <p className="text-center text-sm text-gray-500">Swipe to navigate →</p>
       </div>
-    </div>
-  );
-}
-
-function InteractiveNameEntry({ onContinue }: { onContinue: (name: string) => void }) {
-  const [name, setName] = useState('');
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (name.trim()) onContinue(name.trim());
-  };
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
-        <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.2 }} className="flex justify-center mb-8">
-          <div className="w-20 h-20 bg-gradient-to-br from-teal-500 to-blue-600 rounded-full flex items-center justify-center shadow-lg">
-            <Smile className="w-10 h-10 text-white" />
-          </div>
-        </motion.div>
-        <motion.h1 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="text-3xl font-bold text-gray-900 text-center mb-8">
-          What should we call you?
-        </motion.h1>
-        <motion.form initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} onSubmit={handleSubmit} className="space-y-6">
-          <div className="relative">
-            <Input type="text" placeholder="Enter your name" value={name} onChange={(e) => setName(e.target.value)} className="h-14 text-lg text-center border-2 focus:border-teal-500 transition-all rounded-xl bg-white" autoFocus required />
-            <motion.div initial={{ scaleX: 0 }} className="absolute  left-0 right-0 h-0.5 bg-gradient-to-r from-teal-500 to-blue-600 rounded-b-xl" style={{ transformOrigin: 'left' }} />
-          </div>
-          <Button type="submit" disabled={!name.trim()} className="w-full h-14 text-lg bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white disabled:opacity-50 disabled:cursor-not-allowed rounded-xl">
-            Continue
-          </Button>
-        </motion.form>
-        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }} className="text-center text-sm text-gray-500 mt-6">
-          We'll use this to personalize your experience
-        </motion.p>
-      </motion.div>
-    </div>
-  );
-}
-
-function PersonalizedHello({ name, onContinue }: { name: string; onContinue: () => void }) {
-  const [showConfetti, setShowConfetti] = useState(false);
-
-  useEffect(() => {
-    setShowConfetti(true);
-    const timer = setTimeout(() => setShowConfetti(false), 3000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6 relative overflow-hidden">
-      {showConfetti && (
-        <>
-          {[...Array(20)].map((_, i) => (
-            <motion.div key={i} initial={{ y: -100, x: Math.random() * (typeof window !== 'undefined' ? window.innerWidth : 500), opacity: 1 }} animate={{ y: (typeof window !== 'undefined' ? window.innerHeight : 800) + 100, opacity: 0, rotate: Math.random() * 360 }} transition={{ duration: 2 + Math.random() * 2, delay: Math.random() * 0.5 }} className="absolute w-3 h-3 rounded-full" style={{ backgroundColor: ['#14b8a6', '#3b82f6', '#a855f7', '#f59e0b'][i % 4] }} />
-          ))}
-        </>
-      )}
-      <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ type: 'spring' }} className="w-full max-w-md text-center z-10">
-        <motion.div initial={{ scale: 0, rotate: -180 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 20, delay: 0.2 }} className="flex justify-center mb-8">
-          <div className="w-24 h-24 bg-gradient-to-br from-teal-500 to-blue-600 rounded-full flex items-center justify-center shadow-2xl">
-            <Sparkles className="w-12 h-12 text-white" />
-          </div>
-        </motion.div>
-        <motion.h1 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="text-4xl font-bold text-gray-900 mb-4">
-          Hello, {name}! 👋
-        </motion.h1>
-        <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="text-lg text-gray-600 mb-12">
-          Welcome to ClinicQ. Let's get you started.
-        </motion.p>
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}>
-          <Button onClick={onContinue} className="w-full h-14 text-lg bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white rounded-xl">
-            Let's go →
-          </Button>
-        </motion.div>
-      </motion.div>
-    </div>
-  );
-}
-
-function AdminAuthLanding({ onSignIn, onSignUp, onGoogleSignIn, error }: { onSignIn: () => void; onSignUp: () => void; onGoogleSignIn: () => void; error?: string }) {
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
-
-        {error && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-4 p-4 bg-red-50 border border-red-200 rounded-2xl"
-          >
-            <p className="text-sm text-red-700">{error}</p>
-          </motion.div>
-        )}
-
-        <Card className="rounded-3xl shadow-xl border-none">
-          <CardHeader className="text-center space-y-2 mb-4">
-            <div className="w-16 h-16 bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-              <Shield className="w-8 h-8 text-white" />
-            </div>
-            <CardTitle className="text-2xl font-bold text-gray-900">Admin / Receptionist</CardTitle>
-            <CardDescription className="text-gray-500">Sign in to manage your clinic</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Button onClick={onSignIn} className="w-full h-14 text-lg bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white rounded-xl shadow-md">
-              Sign In
-            </Button>
-            <Button onClick={onSignUp} variant="outline" className="w-full h-14 text-lg rounded-xl border-2 text-gray-700 hover:bg-gray-50">
-              Create Account
-            </Button>
-
-            <div className="relative py-4">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t border-gray-200"></span>
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-white px-2 text-gray-500">Or continue with</span>
-              </div>
-            </div>
-
-            <GoogleAuthButton onClick={onGoogleSignIn} />
-          </CardContent>
-        </Card>
-      </motion.div>
     </div>
   );
 }

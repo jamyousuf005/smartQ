@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Building2,
@@ -10,8 +10,12 @@ import {
   CheckCircle2,
   ArrowRight,
   ArrowLeft,
-  LogOut
+  LogOut,
+  ChevronDown,
+  Search,
+  X
 } from 'lucide-react';
+import { State, City } from 'country-state-city';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '../ui/button';
@@ -19,7 +23,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 import { toast } from 'sonner';
-import { clinicSchema } from '@/lib/schemas/clinic';
+import { clinicSchema, baseClinicSchema } from '@/lib/schemas/clinic';
 
 interface ClinicSetupFormProps {
   onComplete: (clinicData: ClinicData) => void;
@@ -58,31 +62,26 @@ const steps = [
   {
     id: 1,
     title: 'Basic Information',
-    description: 'Tell us about your clinic',
     icon: Building2,
   },
   {
     id: 2,
     title: 'Location Details',
-    description: 'Where is your clinic located',
     icon: MapPin,
   },
   {
     id: 3,
     title: 'Contact Information',
-    description: 'How can patients reach you',
     icon: Phone,
   },
   {
     id: 4,
     title: 'Operating Hours',
-    description: 'When are you available',
     icon: Clock,
   },
   {
     id: 5,
-    title: 'Services & Facilities',
-    description: 'What do you offer',
+    title: 'Medical Services',
     icon: Users,
   },
 ];
@@ -114,6 +113,164 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
   const [currentStep, setCurrentStep] = useState(1);
   const [formData, setFormData] = useState<ClinicData>(defaultClinicData);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [citySearch, setCitySearch] = useState('');
+  const [openDropdown, setOpenDropdown] = useState<'province' | 'city' | 'openTime' | 'closeTime' | 'specialties' | null>(null);
+
+  const provinceContainerRef = useRef<HTMLDivElement>(null);
+  const cityContainerRef = useRef<HTMLDivElement>(null);
+  const openTimeContainerRef = useRef<HTMLDivElement>(null);
+  const closeTimeContainerRef = useRef<HTMLDivElement>(null);
+  const specialtiesContainerRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      const target = event.target as Node;
+      if (
+        openDropdown === 'province' &&
+        provinceContainerRef.current &&
+        !provinceContainerRef.current.contains(target)
+      ) {
+        setOpenDropdown(null);
+      }
+      if (
+        openDropdown === 'city' &&
+        cityContainerRef.current &&
+        !cityContainerRef.current.contains(target)
+      ) {
+        setOpenDropdown(null);
+      }
+      if (
+        openDropdown === 'openTime' &&
+        openTimeContainerRef.current &&
+        !openTimeContainerRef.current.contains(target)
+      ) {
+        setOpenDropdown(null);
+      }
+      if (
+        openDropdown === 'closeTime' &&
+        closeTimeContainerRef.current &&
+        !closeTimeContainerRef.current.contains(target)
+      ) {
+        setOpenDropdown(null);
+      }
+      if (
+        openDropdown === 'specialties' &&
+        specialtiesContainerRef.current &&
+        !specialtiesContainerRef.current.contains(target)
+      ) {
+        setOpenDropdown(null);
+      }
+    }
+
+    if (openDropdown) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [openDropdown]);
+
+  // Provinces list for Pakistan
+  const pakistanProvinces = State.getStatesOfCountry('PK');
+  const selectedProvince = pakistanProvinces.find(
+    p => p.name.toLowerCase() === formData.state.toLowerCase() || p.isoCode === formData.state
+  );
+
+  // Filtered cities list for selected province
+  const availableCities = selectedProvince
+    ? City.getCitiesOfState('PK', selectedProvince.isoCode)
+    : [];
+
+  const filteredCities = availableCities.filter(c =>
+    c.name.toLowerCase().includes(citySearch.toLowerCase())
+  );
+
+  // Generate 30-minute time slots (00:00 to 23:30)
+  // Clinic operating hours:
+  // - Opening time: strictly starts from 06:00 AM (06:00 to 23:30)
+  // - Closing time: must be after opening time and not exceed 01:00 AM (next day/early morning limit)
+  const timeSlots = Array.from({ length: 48 }, (_, i) => {
+    const hours = Math.floor(i / 2).toString().padStart(2, '0');
+    const minutes = i % 2 === 0 ? '00' : '30';
+    const value = `${hours}:${minutes}`;
+    // Format 12-hour label for user clarity (e.g. 09:00 AM)
+    const hNum = Math.floor(i / 2);
+    const period = hNum >= 12 ? 'PM' : 'AM';
+    const displayH = hNum === 0 ? 12 : hNum > 12 ? hNum - 12 : hNum;
+    const label = `${displayH.toString().padStart(2, '0')}:${minutes} ${period}`;
+    return { value, label };
+  });
+
+  // Opening time options strictly start from 06:00 AM onwards
+  const openingTimeSlots = timeSlots.filter(slot => slot.value >= '06:00');
+
+  // Allowed closing time options based on selected opening time:
+  // Closing time cannot be greater than 01:00 AM (values > '01:00' in early morning like 01:30 AM, 02:00 AM ... 05:00 AM are excluded).
+  // In same-day operating hours, closing time is after openTime up to 23:30, plus midnight (00:00, 00:30, 01:00).
+  const getAvailableClosingSlots = (openTime: string) => {
+    if (!openTime) return [];
+    return timeSlots.filter((slot) => {
+      // 1. Same-day hours later than openTime (up to 23:30)
+      const isLaterSameDay = slot.value > openTime;
+      // 2. Midnight / early next day extension up to 01:00 AM
+      const isOvernightUpTo1AM = slot.value === '00:00' || slot.value === '00:30' || slot.value === '01:00';
+
+      // If clinic opens in the evening/night (e.g. 18:00, 20:00), they can close same-day later or up to 01:00 AM
+      if (openTime >= '12:00') {
+        return isLaterSameDay || isOvernightUpTo1AM;
+      }
+
+      // If clinic opens in the morning / daytime (before 12:00), closing time is later same-day, capped at 01:00 AM next morning
+      return isLaterSameDay || isOvernightUpTo1AM;
+    });
+  };
+
+  const formatTimeDisplay = (timeVal: string) => {
+    if (!timeVal) return '';
+    const found = timeSlots.find(t => t.value === timeVal);
+    if (found) return found.label;
+    const [hStr, mStr] = timeVal.split(':');
+    const h = parseInt(hStr, 10);
+    if (isNaN(h)) return timeVal;
+    const period = h >= 12 ? 'PM' : 'AM';
+    const displayH = h === 0 ? 12 : h > 12 ? h - 12 : h;
+    return `${displayH.toString().padStart(2, '0')}:${mStr || '00'} ${period}`;
+  };
+
+  // Predefined medical specialties & services
+  const availableSpecialtiesList = [
+    'General Medicine',
+    'Pediatrics',
+    'Cardiology',
+    'Dermatology',
+    'Orthopedics',
+    'Gynecology & Obstetrics',
+    'ENT (Ear, Nose, Throat)',
+    'Ophthalmology (Eye)',
+    'Dentistry',
+    'Neurology',
+    'Psychiatry',
+    'Urology',
+    'Gastroenterology',
+    'Pulmonology',
+    'Endocrinology',
+    'Physiotherapy',
+    'General Surgery',
+  ];
+
+  // Parse comma-separated strings into arrays for easy toggle
+  const selectedSpecialties = formData.specialties
+    ? formData.specialties.split(',').map(s => s.trim()).filter(Boolean)
+    : [];
+
+  const toggleSpecialty = (specialty: string) => {
+    const current = selectedSpecialties;
+    const updated = current.includes(specialty)
+      ? current.filter(s => s !== specialty)
+      : [...current, specialty];
+    updateField('specialties', updated.join(', '));
+  };
 
   // Restore draft from localStorage on mount
   useEffect(() => {
@@ -163,6 +320,32 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
     }
   };
 
+  const handlePhoneChange = (inputVal: string) => {
+    // If user cleared it completely or only '+92' remains, reset
+    if (!inputVal.trim() || inputVal.trim() === '+92' || inputVal.trim() === '+') {
+      updateField('phone', '');
+      return;
+    }
+
+    // Extract digits, ignoring any leading 92/0092 if entered
+    let cleaned = inputVal.replace(/[^\d+]/g, '');
+    if (cleaned.startsWith('+92')) {
+      cleaned = cleaned.slice(3);
+    } else if (cleaned.startsWith('0092')) {
+      cleaned = cleaned.slice(4);
+    } else if (cleaned.startsWith('92')) {
+      cleaned = cleaned.slice(2);
+    }
+
+    // Strip any leading 0s (since +92 replaces the local 0, e.g. 0300 -> 300)
+    cleaned = cleaned.replace(/\D/g, '').replace(/^0+/, '');
+
+    // Take at most 10 digits (e.g. 3001234567 or landline 512345678)
+    const digits = cleaned.slice(0, 10);
+    const formatted = digits ? `+92 ${digits}` : '+92 ';
+    updateField('phone', formatted);
+  };
+
   const updateField = (field: keyof ClinicData, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
     if (errors[field]) {
@@ -180,7 +363,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
     1: ['clinicName'],
     2: ['address', 'city'],
     3: ['phone', 'email'],
-    4: ['workingDays'],
+    4: ['openTime', 'closeTime', 'workingDays'],
     5: ['specialties'],
   };
 
@@ -194,12 +377,37 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
       currentStepData[f] = formData[f];
     });
 
-    const stepSchema = clinicSchema.pick(
+    const stepSchema = baseClinicSchema.pick(
       fieldsToValidate.reduce((acc, field) => ({ ...acc, [field]: true }), {})
     );
 
     const result = stepSchema.safeParse(currentStepData);
-    if (result.success) {
+    const newErrors: Partial<Record<keyof ClinicData, string>> = {};
+
+    if (!result.success) {
+      result.error.issues.forEach(issue => {
+        const path = issue.path[0] as keyof ClinicData;
+        if (fieldsToValidate.includes(path)) {
+          newErrors[path] = issue.message;
+        }
+      });
+    }
+
+    // Step 4 custom validation: opening time from 06:00 AM, closing time after opening time up to 01:00 AM
+    if (step === 4) {
+      if (formData.openTime && formData.openTime < '06:00') {
+        newErrors.openTime = 'Opening time must be 06:00 AM or later';
+      }
+      if (formData.openTime && formData.closeTime) {
+        const allowedSlots = getAvailableClosingSlots(formData.openTime);
+        const isValidSlot = allowedSlots.some(s => s.value === formData.closeTime);
+        if (!isValidSlot) {
+          newErrors.closeTime = 'Closing time must be after opening time and cannot exceed 01:00 AM';
+        }
+      }
+    }
+
+    if (Object.keys(newErrors).length === 0) {
       // Clear errors for current step fields
       setErrors(prev => {
         const updated = { ...prev };
@@ -208,14 +416,6 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
       });
       return true;
     }
-
-    const newErrors: Partial<Record<keyof ClinicData, string>> = {};
-    result.error.issues.forEach(issue => {
-      const path = issue.path[0] as keyof ClinicData;
-      if (fieldsToValidate.includes(path)) {
-        newErrors[path] = issue.message;
-      }
-    });
 
     setErrors(prev => ({ ...prev, ...newErrors }));
     toast.error('Please fill in the required fields before proceeding');
@@ -302,11 +502,11 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
     try {
       const { createClinic } = await import('@/lib/actions/clinic.actions');
       const response = await createClinic(formData);
-      
+
       if (response.success) {
         try {
           localStorage.removeItem(STORAGE_KEY);
-        } catch {}
+        } catch { }
         toast.success('Clinic setup completed!');
         onComplete(formData);
       } else {
@@ -339,7 +539,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
             onClick={async () => {
               try {
                 localStorage.removeItem(STORAGE_KEY);
-              } catch {}
+              } catch { }
               if (onLogout) {
                 onLogout();
               } else {
@@ -356,58 +556,54 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
 
         {/* Progress Tracker */}
         <div className="px-8 py-6 bg-gray-50 border-b border-gray-200">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-start justify-between">
             {steps.map((step, index) => (
-              <div key={step.id} className="flex items-center flex-1">
-                <div className="flex flex-col items-center flex-1">
+              <div key={step.id} className="flex items-center flex-1 last:flex-none">
+                {/* Step Item (fixed width container so labels wrap symmetrically and don't distort circle alignment) */}
+                <div className="flex flex-col items-center w-28 shrink-0">
                   {/* Step Circle */}
-                  <motion.div
-                    initial={{ scale: 0.8 }}
-                    animate={{ scale: currentStep === step.id ? 1.1 : 1 }}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${
-                      currentStep > step.id
-                        ? 'bg-green-500 text-white'
-                        : currentStep === step.id
-                        ? 'bg-gradient-to-r from-teal-500 to-blue-600 text-white ring-4 ring-teal-200'
-                        : 'bg-gray-200 text-gray-400'
-                    }`}
-                  >
-                    {currentStep > step.id ? (
-                      <CheckCircle2 className="w-6 h-6" />
-                    ) : (
-                      <step.icon className="w-6 h-6" />
-                    )}
-                  </motion.div>
+                  <div className="w-12 h-12 flex items-center justify-center">
+                    <motion.div
+                      initial={{ scale: 0.8 }}
+                      animate={{ scale: currentStep === step.id ? 1.08 : 1 }}
+                      className={`w-11 h-11 rounded-full flex items-center justify-center transition-all ${currentStep > step.id
+                          ? 'bg-green-500 text-white'
+                          : currentStep === step.id
+                            ? 'bg-gradient-to-r from-teal-500 to-blue-600 text-white ring-4 ring-teal-200'
+                            : 'bg-gray-200 text-gray-400'
+                        }`}
+                    >
+                      {currentStep > step.id ? (
+                        <CheckCircle2 className="w-5 h-5" />
+                      ) : (
+                        <step.icon className="w-5 h-5" />
+                      )}
+                    </motion.div>
+                  </div>
 
                   {/* Step Label */}
-                  <div className="text-center mt-2 hidden md:block">
-                    <div className={`text-xs font-medium ${
-                      currentStep >= step.id ? 'text-gray-900' : 'text-gray-400'
-                    }`}>
+                  <div className="text-center mt-2 w-full px-1">
+                    <div
+                      className={`text-xs font-medium leading-tight line-clamp-2 h-7 flex items-start justify-center ${currentStep >= step.id ? 'text-gray-900' : 'text-gray-400'
+                        }`}
+                    >
                       {step.title}
                     </div>
                   </div>
                 </div>
 
-                {/* Connector Line */}
+                {/* Connector Line (vertically centered with the 48px circle area: top-6 -translate-y-1/2) */}
                 {index < steps.length - 1 && (
-                  <div className={`h-1 flex-1 mx-2 rounded ${
-                    currentStep > step.id ? 'bg-green-500' : 'bg-gray-200'
-                  }`} />
+                  <div className="flex-1 -mx-2 h-12 flex items-center">
+                    <div
+                      className={`h-0.5 w-full rounded transition-colors ${currentStep > step.id ? 'bg-green-500' : 'bg-gray-200'
+                        }`}
+                    />
+                  </div>
                 )}
               </div>
             ))}
           </div>
-
-          {/* Current Step Description */}
-          <motion.div
-            key={currentStep}
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="text-center"
-          >
-            <p className="text-sm text-gray-600">{steps[currentStep - 1].description}</p>
-          </motion.div>
         </div>
 
         {/* Form Content */}
@@ -476,45 +672,170 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
               {/* Step 2: Location Details */}
               {currentStep === 2 && (
                 <div className="space-y-4">
+                  {/* 1. Province / State Custom Dropdown */}
+                  <div className="space-y-2 relative" ref={provinceContainerRef}>
+                    <Label htmlFor="state">Province / State *</Label>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        id="state"
+                        onClick={() => setOpenDropdown(openDropdown === 'province' ? null : 'province')}
+                        className={`w-full h-12 pl-3.5 pr-10 rounded-xl border bg-white text-left text-sm flex items-center justify-between transition-all ${openDropdown === 'province'
+                          ? 'border-teal-500 ring-2 ring-teal-500/20 shadow-sm'
+                          : 'border-gray-200 hover:border-gray-300'
+                          }`}
+                      >
+                        <span className={selectedProvince ? 'text-gray-900 font-medium' : 'text-gray-400'}>
+                          {selectedProvince ? selectedProvince.name : 'Select Province / Territory'}
+                        </span>
+                      </button>
+                      <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center">
+                        <ChevronDown
+                          className={`w-4 h-4 text-gray-400 transition-transform duration-200 ${openDropdown === 'province' ? 'rotate-180 text-teal-600' : ''
+                            }`}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Province Menu */}
+                    {openDropdown === 'province' && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-gray-100 max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                        {pakistanProvinces.map((province) => (
+                          <button
+                            key={province.isoCode}
+                            type="button"
+                            onClick={() => {
+                              updateField('state', province.name);
+                              updateField('city', ''); // Reset city on province switch
+                              setCitySearch('');
+                              setOpenDropdown(null);
+                            }}
+                            className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition-colors flex items-center justify-between ${selectedProvince?.isoCode === province.isoCode
+                              ? 'bg-teal-50 text-teal-700 font-semibold'
+                              : 'text-gray-700 hover:bg-gray-50'
+                              }`}
+                          >
+                            <span>{province.name}</span>
+                            {selectedProvince?.isoCode === province.isoCode && (
+                              <span className="text-xs text-teal-600 font-medium">Selected</span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Searchable City Combobox */}
+                  <div className="space-y-2 relative" ref={cityContainerRef}>
+                    <Label htmlFor="city">City *</Label>
+                    <div className="relative">
+                      <Input
+                        id="city"
+                        value={openDropdown === 'city' ? citySearch : formData.city}
+                        onFocus={() => {
+                          if (selectedProvince) {
+                            setCitySearch(formData.city || '');
+                            setOpenDropdown('city');
+                          }
+                        }}
+                        onChange={(e) => {
+                          setCitySearch(e.target.value);
+                          if (openDropdown !== 'city') setOpenDropdown('city');
+                          updateField('city', e.target.value);
+                        }}
+                        placeholder={
+                          selectedProvince
+                            ? "Type to search or select city..."
+                            : "First select a Province above"
+                        }
+                        disabled={!selectedProvince}
+                        className={`h-12 pl-10 pr-10 bg-white ${openDropdown === 'city'
+                          ? 'border-teal-500 ring-2 ring-teal-500/20'
+                          : errors.city
+                            ? 'border-red-500'
+                            : 'border-gray-200'
+                          }`}
+                      />
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+
+                      {formData.city && openDropdown !== 'city' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateField('city', '');
+                            setCitySearch('');
+                            setOpenDropdown('city');
+                          }}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 flex items-center justify-center"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!selectedProvince}
+                          onClick={() => setOpenDropdown(openDropdown === 'city' ? null : 'city')}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 flex items-center justify-center"
+                        >
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform duration-200 ${openDropdown === 'city' ? 'rotate-180 text-teal-600' : ''
+                              }`}
+                          />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Filtered Cities Dropdown Menu */}
+                    {openDropdown === 'city' && selectedProvince && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-gray-100 max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                        {filteredCities.length > 0 ? (
+                          filteredCities.map((city) => (
+                            <button
+                              key={city.name}
+                              type="button"
+                              onClick={() => {
+                                updateField('city', city.name);
+                                setCitySearch(city.name);
+                                setOpenDropdown(null);
+                              }}
+                              className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition-colors flex items-center justify-between ${formData.city.toLowerCase() === city.name.toLowerCase()
+                                ? 'bg-teal-50 text-teal-700 font-semibold'
+                                : 'text-gray-700 hover:bg-gray-50'
+                                }`}
+                            >
+                              <span>{city.name}</span>
+                              {formData.city.toLowerCase() === city.name.toLowerCase() && (
+                                <span className="text-xs text-teal-600 font-medium">Selected</span>
+                              )}
+                            </button>
+                          ))
+                        ) : (
+                          <div className="p-3 text-center text-xs text-gray-400">
+                            No cities matching &quot;{citySearch}&quot;. You can still keep typing your custom city name.
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {errors.city && <p className="text-red-500 text-xs mt-1">{errors.city}</p>}
+                  </div>
+
+                  {/* 3. Street Address */}
                   <div className="space-y-2">
                     <Label htmlFor="address">Street Address *</Label>
                     <Input
                       id="address"
                       value={formData.address}
                       onChange={(e) => updateField('address', e.target.value)}
-                      placeholder="123 Main Street, Blue Area"
+                      placeholder="123 Main Street, Sector F-8"
                       className={`h-12 ${errors.address ? 'border-red-500' : ''}`}
                     />
                     {errors.address && <p className="text-red-500 text-xs mt-1">{errors.address}</p>}
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="city">City *</Label>
-                      <Input
-                        id="city"
-                        value={formData.city}
-                        onChange={(e) => updateField('city', e.target.value)}
-                        placeholder="Islamabad"
-                        className={`h-12 ${errors.city ? 'border-red-500' : ''}`}
-                      />
-                      {errors.city && <p className="text-red-500 text-xs mt-1">{errors.city}</p>}
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="state">State/Province</Label>
-                      <Input
-                        id="state"
-                        value={formData.state}
-                        onChange={(e) => updateField('state', e.target.value)}
-                        placeholder="ICT"
-                        className="h-12"
-                      />
-                    </div>
-                  </div>
-
+                  {/* 4. Zip/Postal Code */}
                   <div className="space-y-2">
-                    <Label htmlFor="zipCode">Zip/Postal Code</Label>
+                    <Label htmlFor="zipCode">Zip / Postal Code</Label>
                     <Input
                       id="zipCode"
                       value={formData.zipCode}
@@ -535,8 +856,8 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                       id="phone"
                       type="tel"
                       value={formData.phone}
-                      onChange={(e) => updateField('phone', e.target.value)}
-                      placeholder="+92-51-1234567"
+                      onChange={(e) => handlePhoneChange(e.target.value)}
+                      placeholder="+92 3001234567"
                       className={`h-12 ${errors.phone ? 'border-red-500' : ''}`}
                     />
                     {errors.phone && <p className="text-red-500 text-xs mt-1">{errors.phone}</p>}
@@ -573,26 +894,130 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
               {currentStep === 4 && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="openTime">Opening Time</Label>
-                      <Input
-                        id="openTime"
-                        type="time"
-                        value={formData.openTime}
-                        onChange={(e) => updateField('openTime', e.target.value)}
-                        className="h-12"
-                      />
+                    {/* Opening Time Custom Dropdown */}
+                    <div className="space-y-2 relative" ref={openTimeContainerRef}>
+                      <Label htmlFor="openTime">Opening Time *</Label>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          id="openTime"
+                          onClick={() => setOpenDropdown(openDropdown === 'openTime' ? null : 'openTime')}
+                          className={`w-full h-12 pl-3.5 pr-10 rounded-xl border bg-white text-left text-sm flex items-center justify-between transition-all ${openDropdown === 'openTime'
+                            ? 'border-teal-500 ring-2 ring-teal-500/20 shadow-sm'
+                            : errors.openTime
+                              ? 'border-red-500'
+                              : 'border-gray-200 hover:border-gray-300'
+                            }`}
+                        >
+                          <span className={formData.openTime ? 'text-gray-900 font-medium' : 'text-gray-400'}>
+                            {formData.openTime ? formatTimeDisplay(formData.openTime) : 'Select Opening Time'}
+                          </span>
+                        </button>
+                        <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center">
+                          <ChevronDown
+                            className={`w-4 h-4 text-gray-400 transition-transform duration-200 ${openDropdown === 'openTime' ? 'rotate-180 text-teal-600' : ''
+                              }`}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Opening Time Menu (starts from 06:00 AM) */}
+                      {openDropdown === 'openTime' && (
+                        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-gray-100 max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                          {openingTimeSlots.map((slot) => (
+                            <button
+                              key={slot.value}
+                              type="button"
+                              onClick={() => {
+                                updateField('openTime', slot.value);
+                                // If current closeTime is earlier or equal to newly chosen openTime, reset it
+                                if (formData.closeTime && formData.closeTime <= slot.value) {
+                                  updateField('closeTime', '');
+                                }
+                                setOpenDropdown(null);
+                              }}
+                              className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition-colors flex items-center justify-between ${formData.openTime === slot.value
+                                ? 'bg-teal-50 text-teal-700 font-semibold'
+                                : 'text-gray-700 hover:bg-gray-50'
+                                }`}
+                            >
+                              <span>{slot.label}</span>
+                              {formData.openTime === slot.value && (
+                                <span className="text-xs text-teal-600 font-medium">Selected</span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {errors.openTime && <p className="text-red-500 text-xs mt-1">{errors.openTime}</p>}
                     </div>
 
-                    <div className="space-y-2">
-                      <Label htmlFor="closeTime">Closing Time</Label>
-                      <Input
-                        id="closeTime"
-                        type="time"
-                        value={formData.closeTime}
-                        onChange={(e) => updateField('closeTime', e.target.value)}
-                        className="h-12"
-                      />
+                    {/* Closing Time Custom Dropdown */}
+                    <div className="space-y-2 relative" ref={closeTimeContainerRef}>
+                      <Label htmlFor="closeTime">Closing Time *</Label>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          id="closeTime"
+                          disabled={!formData.openTime}
+                          onClick={() => {
+                            if (formData.openTime) {
+                              setOpenDropdown(openDropdown === 'closeTime' ? null : 'closeTime');
+                            }
+                          }}
+                          className={`w-full h-12 pl-3.5 pr-10 rounded-xl border text-left text-sm flex items-center justify-between transition-all ${!formData.openTime
+                            ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
+                            : openDropdown === 'closeTime'
+                              ? 'bg-white border-teal-500 ring-2 ring-teal-500/20 shadow-sm'
+                              : errors.closeTime
+                                ? 'bg-white border-red-500'
+                                : 'bg-white border-gray-200 hover:border-gray-300'
+                            }`}
+                        >
+                          <span className={formData.closeTime ? 'text-gray-900 font-medium' : 'text-gray-400'}>
+                            {!formData.openTime
+                              ? 'Select opening time first'
+                              : formData.closeTime
+                                ? formatTimeDisplay(formData.closeTime)
+                                : 'Select Closing Time'}
+                          </span>
+                        </button>
+                        <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center">
+                          <ChevronDown
+                            className={`w-4 h-4 text-gray-400 transition-transform duration-200 ${openDropdown === 'closeTime' ? 'rotate-180 text-teal-600' : ''
+                              }`}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Closing Time Menu (strictly filtered to times AFTER openTime and not greater than 1:00 AM) */}
+                      {openDropdown === 'closeTime' && formData.openTime && (
+                        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-gray-100 max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                          {getAvailableClosingSlots(formData.openTime).map((slot) => (
+                            <button
+                              key={slot.value}
+                              type="button"
+                              onClick={() => {
+                                updateField('closeTime', slot.value);
+                                setOpenDropdown(null);
+                              }}
+                              className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition-colors flex items-center justify-between ${formData.closeTime === slot.value
+                                ? 'bg-teal-50 text-teal-700 font-semibold'
+                                : 'text-gray-700 hover:bg-gray-50'
+                                }`}
+                            >
+                              <span>{slot.label}</span>
+                              {formData.closeTime === slot.value && (
+                                <span className="text-xs text-teal-600 font-medium">Selected</span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {errors.closeTime && <p className="text-red-500 text-xs mt-1">{errors.closeTime}</p>}
+                      {!formData.openTime && (
+                        <p className="text-xs text-amber-600">Please select an opening time first</p>
+                      )}
                     </div>
                   </div>
 
@@ -605,11 +1030,10 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                           type="button"
                           variant="outline"
                           onClick={() => toggleDay(day)}
-                          className={`h-12 rounded-xl text-sm font-medium transition-all ${
-                            formData.workingDays.includes(day)
-                              ? 'bg-teal-600 text-white shadow-md hover:bg-teal-700 hover:text-white border-transparent'
-                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200 border-transparent'
-                          }`}
+                          className={`h-12 rounded-xl text-sm font-medium transition-all ${formData.workingDays.includes(day)
+                            ? 'bg-teal-600 text-white shadow-md hover:bg-teal-700 hover:text-white border-transparent'
+                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200 border-transparent'
+                            }`}
                         >
                           {day}
                         </Button>
@@ -622,43 +1046,99 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
 
               {/* Step 5: Services & Facilities */}
               {currentStep === 5 && (
-                <div className="space-y-4">
-                  <div className="space-y-2">
+                <div className="space-y-6">
+                  {/* Medical Services & Specialties Dropdown */}
+                  <div className="space-y-2 relative" ref={specialtiesContainerRef}>
                     <Label htmlFor="specialties">Medical Services & Specialties *</Label>
-                    <Textarea
-                      id="specialties"
-                      value={formData.specialties}
-                      onChange={(e) => updateField('specialties', e.target.value)}
-                      placeholder="e.g., Cardiology, Pediatrics, Orthopedics..."
-                      rows={3}
-                      className={errors.specialties ? 'border-red-500' : ''}
-                    />
+                    <div className="relative">
+                      <button
+                        type="button"
+                        id="specialties"
+                        onClick={() => setOpenDropdown(openDropdown === 'specialties' ? null : 'specialties')}
+                        className={`w-full h-12 pl-3.5 pr-10 rounded-xl border bg-white text-left text-sm flex items-center justify-between transition-all ${openDropdown === 'specialties'
+                            ? 'border-teal-500 ring-2 ring-teal-500/20 shadow-sm'
+                            : errors.specialties
+                              ? 'border-red-500'
+                              : 'border-gray-200 hover:border-gray-300'
+                          }`}
+                      >
+                        <span className="text-gray-400">
+                          {selectedSpecialties.length > 0
+                            ? `click to add more...`
+                            : 'Select medical services / specialties...'}
+                        </span>
+                      </button>
+                      <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center">
+                        <ChevronDown
+                          className={`w-4 h-4 text-gray-400 transition-transform duration-200 ${openDropdown === 'specialties' ? 'rotate-180 text-teal-600' : ''
+                            }`}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Selected Specialties Badges (if any selected) */}
+                    {selectedSpecialties.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {selectedSpecialties.map((s) => (
+                          <span
+                            key={s}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-teal-50 text-teal-700 border border-teal-200/60"
+                          >
+                            <span>{s}</span>
+                            <button
+                              type="button"
+                              onClick={() => toggleSpecialty(s)}
+                              className="text-teal-500 hover:text-teal-800 p-0.5 rounded-full"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Specialties Multi-Select Dropdown Menu (only unselected specialties appear) */}
+                    {openDropdown === 'specialties' && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-gray-100 max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                        {availableSpecialtiesList.filter(spec => !selectedSpecialties.includes(spec)).length > 0 ? (
+                          availableSpecialtiesList
+                            .filter(spec => !selectedSpecialties.includes(spec))
+                            .map((spec) => (
+                              <button
+                                key={spec}
+                                type="button"
+                                onClick={() => toggleSpecialty(spec)}
+                                className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition-colors flex items-center justify-between text-gray-700 hover:bg-teal-50 hover:text-teal-700"
+                              >
+                                <span>{spec}</span>
+                                <span className="text-xs text-teal-600 font-medium">+ Add</span>
+                              </button>
+                            ))
+                        ) : (
+                          <div className="p-3 text-center text-xs text-gray-400">
+                            All available specialties have been selected
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {errors.specialties && <p className="text-red-500 text-xs mt-1">{errors.specialties}</p>}
-                    <p className="text-xs text-gray-500">Separate multiple specialties with commas</p>
                   </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="facilities">Available Facilities</Label>
-                    <Textarea
-                      id="facilities"
-                      value={formData.facilities}
-                      onChange={(e) => updateField('facilities', e.target.value)}
-                      placeholder="e.g., X-Ray, Lab Tests, Pharmacy, Ambulance..."
-                      rows={3}
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-3 p-4 bg-blue-50 rounded-xl">
+                  {/* 24/7 Emergency Service Checkbox */}
+                  <div className="flex items-center gap-3 p-4 bg-teal-50/50 border border-teal-200/60 rounded-2xl">
                     <input
                       type="checkbox"
                       id="emergencyServices"
                       checked={formData.emergencyServices}
                       onChange={(e) => updateField('emergencyServices', e.target.checked)}
-                      className="w-5 h-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                      className="w-5 h-5 rounded border-gray-300 text-teal-600 focus:ring-teal-500 accent-teal-600"
                     />
-                    <Label htmlFor="emergencyServices" className="cursor-pointer">
-                      We provide 24/7 Emergency Services
-                    </Label>
+                    <div>
+                      <Label htmlFor="emergencyServices" className="cursor-pointer font-medium text-gray-900">
+                        24/7 Emergency Services
+                      </Label>
+                      <p className="text-xs text-gray-500">Enable this if your clinic accepts round-the-clock emergency cases</p>
+                    </div>
                   </div>
                 </div>
               )}

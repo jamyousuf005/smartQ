@@ -10,7 +10,17 @@ import { Label } from '@/components/ui/label';
 import { Mail, Lock, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import GoogleAuthButton from "@/components/authFlow/GoogleAuthButton";
 
-export default function CustomSignIn({ onSignUpClick, onForgotPasswordClick, onBack }: { onSignUpClick?: () => void; onForgotPasswordClick?: () => void; onBack?: () => void }) {
+export default function CustomSignIn({
+  onSignUpClick,
+  onForgotPasswordClick,
+  onBack,
+  asCard = false
+}: {
+  onSignUpClick?: () => void;
+  onForgotPasswordClick?: () => void;
+  onBack?: () => void;
+  asCard?: boolean;
+}) {
   const supabase = createClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,6 +64,120 @@ export default function CustomSignIn({ onSignUpClick, onForgotPasswordClick, onB
   }
 
 
+  const formBody = (
+    <div className={asCard ? "w-full max-w-sm mx-auto" : "bg-white rounded-3xl shadow-xl p-8 relative"}>
+      {/* Heading if embedded asCard */}
+      {asCard && (
+        <div className="mb-6 text-center md:text-left">
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight mb-2">
+            Welcome back
+          </h1>
+          <p className="text-sm text-gray-500">
+            Sign in to manage your clinic queue.
+          </p>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        {/* Email */}
+        <div className="space-y-1">
+          <Label htmlFor="email" className="text-xs font-semibold text-gray-700">Email Address</Label>
+          <div className="relative">
+            <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Input
+              id="email"
+              type="email"
+              placeholder="Enter your email"
+              className="pl-10 h-11 rounded-xl border-teal-200/80 bg-white/90 focus:border-teal-500 text-sm shadow-sm"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+        </div>
+
+        {/* Password */}
+        <div className="space-y-1">
+          <Label htmlFor="password" className="text-xs font-semibold text-gray-700">Password</Label>
+          <div className="relative">
+            <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              placeholder="Enter your password"
+              className="pl-10 pr-11 h-11 rounded-xl border-teal-200/80 bg-white/90 focus:border-teal-500 text-sm shadow-sm"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-teal-600 focus:outline-none p-1 rounded-lg transition-colors z-10 cursor-pointer"
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Forgot password */}
+        <div className="flex justify-end pt-0.5">
+          <Button
+            variant="link"
+            type="button"
+            onClick={onForgotPasswordClick}
+            className="text-xs text-teal-600 hover:text-teal-700 font-medium px-0 h-auto"
+          >
+            Forgot password?
+          </Button>
+        </div>
+
+        {error && <p className="text-xs text-red-500 text-center font-medium">{error}</p>}
+
+        {/* Submit button */}
+        <Button
+          type="submit"
+          disabled={isLoading}
+          className="w-full h-11 rounded-xl bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white font-semibold shadow-lg shadow-teal-500/20 active:scale-[0.99] transition-all mt-1"
+        >
+          {isLoading ? 'Signing in...' : 'Sign In'}
+        </Button>
+      </form>
+
+      {/* Divider */}
+      <div className="relative my-4">
+        <div className="absolute inset-0 flex items-center">
+          <div className="w-full border-t border-teal-200/60" />
+        </div>
+        <div className="relative flex justify-center text-xs tracking-wider uppercase font-semibold">
+          <span className="px-3 bg-teal-50/60 text-teal-700/60 backdrop-blur-sm rounded-full">or continue with</span>
+        </div>
+      </div>
+
+      {/* Google Sign-In */}
+      <GoogleAuthButton onClick={() => localStorage.setItem('selectedRole', 'admin')} className="h-11 rounded-xl border-teal-200/80 bg-white/90 hover:bg-white text-slate-700 shadow-sm" />
+
+      {/* Sign up link */}
+      <p className="text-center text-xs text-gray-600 mt-4">
+        Don&apos;t have an account?{' '}
+        <Button
+          variant="link"
+          type="button"
+          onClick={onSignUpClick}
+          className="text-teal-600 hover:text-teal-700 font-semibold px-1 h-auto text-xs"
+        >
+          Create Account
+        </Button>
+      </p>
+    </div>
+  );
+
+  if (asCard) {
+    return formBody;
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
       <motion.div
@@ -82,102 +206,7 @@ export default function CustomSignIn({ onSignUpClick, onForgotPasswordClick, onB
           </p>
         </div>
 
-        {/* Form */}
-        <div className="bg-white rounded-3xl shadow-xl p-8 relative">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Email */}
-            <div className="space-y-2">
-              <Label htmlFor="email">Email Address</Label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="Enter your email"
-                  className="pl-10 h-12"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Password */}
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <Input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Enter your password"
-                  className="pl-10 pr-10 h-12"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                </Button>
-              </div>
-            </div>
-
-            {/* Forgot password */}
-            <div className="flex justify-end">
-              <Button
-                variant="link"
-                type="button"
-                onClick={onForgotPasswordClick}
-                className="text-sm text-teal-600 hover:text-teal-700 font-medium px-0"
-              >
-                Forgot password?
-              </Button>
-            </div>
-
-            {error && <p className="text-sm text-red-500 text-center">{error}</p>}
-
-            {/* Submit button */}
-            <Button
-              type="submit"
-              disabled={isLoading}
-              className="w-full h-12 bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white"
-            >
-              {isLoading ? 'Signing in...' : 'Sign In'}
-            </Button>
-          </form>
-
-          {/* Divider */}
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-gray-200" />
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-2 bg-white text-gray-500">or</span>
-            </div>
-          </div>
-
-          {/* Google Sign-In */}
-          <GoogleAuthButton />
-
-          {/* Sign up link */}
-          <p className="text-center text-sm text-gray-600 mt-6">
-            Don't have an account?{' '}
-            <Button
-              variant="link"
-              type="button"
-              onClick={onSignUpClick}
-              className="text-teal-600 hover:text-teal-700 font-medium px-1 h-auto"
-            >
-              Sign Up
-            </Button>
-          </p>
-        </div>
+        {formBody}
       </motion.div>
     </div>
   );

@@ -23,7 +23,15 @@ function checkPasswordStrength(password: string) {
   return { requirements, strength };
 }
 
-export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?: () => void; onBack?: () => void }) {
+export default function CustomSignUp({
+  onSignInClick,
+  onBack,
+  asCard = false
+}: {
+  onSignInClick?: () => void;
+  onBack?: () => void;
+  asCard?: boolean;
+}) {
   const supabase = createClient();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -48,7 +56,7 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
       localStorage.setItem('selectedRole', 'admin');
       setRole('admin');
     }
-    
+
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
         router.push('/auth-callback');
@@ -58,6 +66,11 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters long");
+      return;
+    }
 
     if (password !== confirmPassword) {
       setError("Passwords do not match");
@@ -135,6 +148,142 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
   }
 
 
+  const formContent = (
+    <div className={asCard ? "w-full max-w-sm mx-auto" : "bg-white rounded-3xl shadow-xl p-8"}>
+      {asCard && (
+        <div className="mb-3 text-center md:text-left">
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight mb-1">
+            Create account
+          </h1>
+          <p className="text-xs sm:text-sm text-gray-500">
+            Register to manage your clinic queue and staff.
+          </p>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-2.5">
+        <div className="space-y-0.5">
+          <Label htmlFor="name" className="text-xs font-semibold text-gray-700">Full Name</Label>
+          <div className="relative">
+            <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Input
+              id="name"
+              type="text"
+              placeholder="Enter your full name"
+              className="pl-10 h-11 rounded-xl border-teal-200/80 bg-white/90 focus:border-teal-500 text-sm shadow-sm"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </div>
+        </div>
+
+        <div className="space-y-0.5">
+          <Label htmlFor="email" className="text-xs font-semibold text-gray-700">Email Address</Label>
+          <div className="relative">
+            <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Input
+              id="email"
+              type="email"
+              placeholder="Enter your email"
+              className="pl-10 h-11 rounded-xl border-teal-200/80 bg-white/90 focus:border-teal-500 text-sm shadow-sm"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+        </div>
+
+        <div className="space-y-0.5">
+          <Label htmlFor="password" className="text-xs font-semibold text-gray-700">Password</Label>
+          <div className="relative">
+            <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              placeholder="Create a password"
+              className="pl-10 pr-11 h-11 rounded-xl border-teal-200/80 bg-white/90 focus:border-teal-500 text-sm shadow-sm"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-teal-600 focus:outline-none p-1 rounded-lg transition-colors z-10 cursor-pointer"
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-0.5">
+          <Label htmlFor="confirmPassword" className="text-xs font-semibold text-gray-700">Confirm Password</Label>
+          <div className="relative">
+            <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Input
+              id="confirmPassword"
+              type={showConfirmPassword ? 'text' : 'password'}
+              placeholder="Confirm your password"
+              className="pl-10 pr-11 h-11 rounded-xl border-teal-200/80 bg-white/90 focus:border-teal-500 text-sm shadow-sm"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => setShowConfirmPassword((prev) => !prev)}
+              aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-teal-600 focus:outline-none p-1 rounded-lg transition-colors z-10 cursor-pointer"
+            >
+              {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {error && !pendingVerification && (
+          <div className="p-1.5 bg-red-50 border border-red-200 rounded-xl">
+            <p className="text-xs text-red-600 text-center font-medium">{error}</p>
+          </div>
+        )}
+
+        <Button
+          type="submit"
+          disabled={isLoading}
+          className="w-full h-11 rounded-xl bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white font-semibold shadow-lg shadow-teal-500/20 active:scale-[0.99] transition-all mt-1"
+        >
+          {isLoading ? 'Creating account...' : 'Create Account'}
+        </Button>
+      </form>
+
+      <div className="relative my-3">
+        <div className="absolute inset-0 flex items-center">
+          <div className="w-full border-t border-teal-200/60" />
+        </div>
+        <div className="relative flex justify-center text-xs tracking-wider uppercase font-semibold">
+          <span className="px-3 bg-teal-50/60 text-teal-700/60 backdrop-blur-sm rounded-full">or continue with</span>
+        </div>
+      </div>
+
+      <GoogleAuthButton onClick={() => localStorage.setItem('selectedRole', 'admin')} className="h-11 rounded-xl border-teal-200/80 bg-white/90 hover:bg-white text-slate-700 shadow-sm" />
+
+      <p className="text-center text-xs text-gray-600 mt-3">
+        Already have an account?{' '}
+        <Button
+          variant="link"
+          type="button"
+          onClick={onSignInClick}
+          className="text-teal-600 hover:text-teal-700 font-semibold px-1 h-auto text-xs"
+        >
+          Sign In
+        </Button>
+      </p>
+    </div>
+  );
+
   return (
     <>
       {pendingVerification && (
@@ -150,208 +299,39 @@ export default function CustomSignUp({ onSignInClick, onBack }: { onSignInClick?
       )}
 
       <div className={pendingVerification ? 'fixed invisible pointer-events-none' : ''}>
-        <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="w-full max-w-md relative"
-          >
-            {onBack && (
-              <Button
-                variant="ghost"
-                onClick={onBack}
-                className="mb-3 flex items-center text-gray-500 hover:text-gray-900 transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5 mr-2" />
-                Back
-              </Button>
-            )}
-
-            <div className="text-center mb-8">
-              <h1 className="text-3xl text-gray-900 mb-2">
-                {role === 'admin' ? 'Create Admin Account' : 'Create your account'}
-              </h1>
-              <p className="text-gray-600">
-                {role === 'admin' ? 'Register your clinic or staff account' : 'Join ClinicQ to get started'}
-              </p>
-            </div>
-
-            <div className="bg-white rounded-3xl shadow-xl p-8">
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="name">Full Name</Label>
-                  <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                    <Input
-                      id="name"
-                      type="text"
-                      placeholder="Enter your full name"
-                      className="pl-10 h-12"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email Address</Label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                    <Input
-                      id="email"
-                      type="email"
-                      placeholder="Enter your email"
-                      className="pl-10 h-12"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="password">Password</Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                    <Input
-                      id="password"
-                      type={showPassword ? 'text' : 'password'}
-                      placeholder="Create a password"
-                      className="pl-10 pr-10 h-12"
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                        setShowRequirements(true);
-                      }}
-                      onFocus={() => setShowRequirements(true)}
-                      required
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                    </Button>
-                  </div>
-
-                  {password.length > 0 && (
-                    <div className="mt-2">
-                      <div className="flex gap-1 h-1.5 mb-2">
-                        {[1, 2, 3, 4, 5].map((level) => (
-                          <div
-                            key={level}
-                            className={`flex-1 rounded-full transition-colors ${strength >= level
-                                ? strength <= 2
-                                  ? 'bg-red-500'
-                                  : strength <= 3
-                                    ? 'bg-yellow-500'
-                                    : 'bg-green-500'
-                                : 'bg-gray-200'
-                              }`}
-                          />
-                        ))}
-                      </div>
-                      <p className={`text-xs ${strength <= 2 ? 'text-red-600' : strength <= 3 ? 'text-yellow-600' : 'text-green-600'
-                        }`}>
-                        {strength <= 2 ? 'Weak' : strength <= 3 ? 'Fair' : strength <= 4 ? 'Good' : 'Strong'}
-                      </p>
-                    </div>
-                  )}
-
-                  {showRequirements && (
-                    <div className="mt-2 p-3 bg-gray-50 rounded-lg space-y-1.5">
-                      <p className="text-xs font-medium text-gray-600 mb-2">Password must have:</p>
-                      {requirements.map((req, index) => (
-                        <div key={index} className="flex items-center gap-2 text-xs">
-                          {req.met ? (
-                            <Check className="w-3.5 h-3.5 text-green-500" />
-                          ) : (
-                            <X className="w-3.5 h-3.5 text-gray-400" />
-                          )}
-                          <span className={req.met ? 'text-green-700' : 'text-gray-500'}>
-                            {req.label}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="confirmPassword">Confirm Password</Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                    <Input
-                      id="confirmPassword"
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      placeholder="Confirm your password"
-                      className="pl-10 pr-10 h-12"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      required
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                    </Button>
-                  </div>
-                </div>
-
-                {error && !pendingVerification && (
-                  <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
-                    <p className="text-sm text-red-600 text-center">{error}</p>
-                  </div>
-                )}
-
+        {asCard ? (
+          formContent
+        ) : (
+          <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-6">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="w-full max-w-md relative"
+            >
+              {onBack && (
                 <Button
-                  type="submit"
-                  disabled={isLoading || !allRequirementsMet}
-                  className="w-full h-12 bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                  variant="ghost"
+                  onClick={onBack}
+                  className="mb-3 flex items-center text-gray-500 hover:text-gray-900 transition-colors"
                 >
-                  {isLoading ? 'Creating account...' : 'Sign Up'}
+                  <ArrowLeft className="w-5 h-5 mr-2" />
+                  Back
                 </Button>
+              )}
 
-                {!allRequirementsMet && password.length > 0 && (
-                  <p className="text-xs text-gray-500 text-center">
-                    Please meet all password requirements to continue
-                  </p>
-                )}
-              </form>
-
-              <div className="relative my-6">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-gray-200" />
-                </div>
-                <div className="relative flex justify-center text-sm">
-                  <span className="px-2 bg-white text-gray-500">or</span>
-                </div>
+              <div className="text-center mb-8">
+                <h1 className="text-3xl text-gray-900 mb-2">
+                  {role === 'admin' ? 'Create Admin Account' : 'Create your account'}
+                </h1>
+                <p className="text-gray-600">
+                  {role === 'admin' ? 'Register your clinic or staff account' : 'Join ClinicQ to get started'}
+                </p>
               </div>
 
-              <GoogleAuthButton />
-
-              <p className="text-center text-sm text-gray-600 mt-6">
-                Already have an account?{' '}
-                <Button
-                  variant="link"
-                  type="button"
-                  onClick={onSignInClick}
-                  className="text-teal-600 hover:text-teal-700 font-medium px-1 h-auto"
-                >
-                  Sign In
-                </Button>
-              </p>
-            </div>
-          </motion.div>
-        </div>
+              {formContent}
+            </motion.div>
+          </div>
+        )}
       </div>
     </>
   );

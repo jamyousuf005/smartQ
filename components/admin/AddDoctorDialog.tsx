@@ -5,7 +5,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { toast } from 'sonner';
-import { Doctor } from '../../data/mockData';
+import { Doctor } from '@/types/doctor';
 import { doctorSchema } from '@/lib/schemas/doctor';
 import { to24HourTime } from '@/lib/utils/time';
 
