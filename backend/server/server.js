@@ -38,7 +38,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
   .filter(Boolean);
 
 // Middleware
-app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : false }));
+app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : '*' }));
 
 // Correlate client reports with backend logs without recording request bodies or query strings.
 app.use((req, res, next) => {

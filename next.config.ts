@@ -73,6 +73,10 @@ const nextConfig: NextConfig = {
         destination: `${apiBaseUrl}/api/queue/:path*`,
       },
       {
+        source: '/socket.io',
+        destination: `${apiBaseUrl}/socket.io`,
+      },
+      {
         source: '/socket.io/:path*',
         destination: `${apiBaseUrl}/socket.io/:path*`,
       },

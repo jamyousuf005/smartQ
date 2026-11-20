@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/socket.io",
+      "destination": "https://smart-q-drqx-seven.vercel.app/socket.io"
+    },
+    {
       "source": "/socket.io/(.*)",
       "destination": "https://smart-q-drqx-seven.vercel.app/socket.io/$1"
     },
