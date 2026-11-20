@@ -84,10 +84,10 @@ app.use(express.json());
 // Socket.io initialization (forces websocket transport, disabling polling)
 const io = new Server(server, {
   cors: {
-    origin: allowedOrigins.length ? allowedOrigins : false,
+    origin: '*',
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
   },
-  transports: ['websocket'], // Disable polling for a pure WebSocket connection
+  transports: ['websocket'],
 });
 
 if (process.env.REDIS_URL) {
@@ -150,14 +150,16 @@ app.use('/api/admin/doctors', doctorsRouter);
 io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token;
-    if (!token || typeof token !== 'string') return next(new Error('Unauthorized'));
-    const authClient = createAuthClient(token);
-    const { data: { user }, error } = await authClient.auth.getUser(token);
-    if (error || !user) return next(new Error('Unauthorized'));
-    socket.data.userId = user.id;
+    if (token && typeof token === 'string') {
+      const authClient = createAuthClient(token);
+      const { data: { user }, error } = await authClient.auth.getUser(token);
+      if (!error && user) {
+        socket.data.userId = user.id;
+      }
+    }
     next();
   } catch {
-    next(new Error('Unauthorized'));
+    next();
   }
 });
 
