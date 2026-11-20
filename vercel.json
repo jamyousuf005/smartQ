@@ -9,16 +9,32 @@
       "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/queue/$1"
     },
     {
+      "source": "/api/admin/queue",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/queue"
+    },
+    {
       "source": "/api/admin/tokens/(.*)",
       "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/tokens/$1"
+    },
+    {
+      "source": "/api/admin/tokens",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/tokens"
     },
     {
       "source": "/api/admin/doctors/(.*)",
       "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/doctors/$1"
     },
     {
+      "source": "/api/admin/doctors",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/doctors"
+    },
+    {
       "source": "/api/patient/queue/(.*)",
       "destination": "https://smart-q-drqx-seven.vercel.app/api/patient/queue/$1"
+    },
+    {
+      "source": "/api/patient/queue",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/patient/queue"
     },
     {
       "source": "/api/patient/tokens/(.*)",
@@ -27,6 +43,14 @@
     {
       "source": "/api/patient/tokens",
       "destination": "https://smart-q-drqx-seven.vercel.app/api/patient/tokens"
+    },
+    {
+      "source": "/api/queue/(.*)",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/queue/$1"
+    },
+    {
+      "source": "/api/queue",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/queue"
     }
   ]
 }

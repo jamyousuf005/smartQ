@@ -25,30 +25,60 @@ const nextConfig: NextConfig = {
     ],
   },
   async rewrites() {
-    const apiBaseUrl = process.env.NODE_ENV === 'production'
-      ? 'https://smart-q-drqx-seven.vercel.app'
-      : 'http://localhost:8001';
+    const apiBaseUrl = process.env.EXTERNAL_BACKEND_URL || (
+      process.env.NODE_ENV === 'production'
+        ? 'https://smart-q-drqx-seven.vercel.app'
+        : 'http://localhost:8001'
+    );
 
     return [
       {
-        source: '/api/patient/queue/:path*',
-        destination: `${apiBaseUrl}/api/patient/queue/:path*`,
+        source: '/api/patient/tokens',
+        destination: `${apiBaseUrl}/api/patient/tokens`,
       },
       {
         source: '/api/patient/tokens/:path*',
         destination: `${apiBaseUrl}/api/patient/tokens/:path*`,
       },
       {
+        source: '/api/patient/queue',
+        destination: `${apiBaseUrl}/api/patient/queue`,
+      },
+      {
+        source: '/api/patient/queue/:path*',
+        destination: `${apiBaseUrl}/api/patient/queue/:path*`,
+      },
+      {
+        source: '/api/admin/tokens',
+        destination: `${apiBaseUrl}/api/admin/tokens`,
+      },
+      {
         source: '/api/admin/tokens/:path*',
         destination: `${apiBaseUrl}/api/admin/tokens/:path*`,
+      },
+      {
+        source: '/api/admin/queue',
+        destination: `${apiBaseUrl}/api/admin/queue`,
       },
       {
         source: '/api/admin/queue/:path*',
         destination: `${apiBaseUrl}/api/admin/queue/:path*`,
       },
       {
+        source: '/api/admin/doctors/:path*',
+        destination: `${apiBaseUrl}/api/admin/doctors/:path*`,
+      },
+      {
+        source: '/api/queue',
+        destination: `${apiBaseUrl}/api/queue`,
+      },
+      {
         source: '/api/queue/:path*',
         destination: `${apiBaseUrl}/api/queue/:path*`,
+      },
+      {
+        source: '/socket.io/:path*',
+        destination: `${apiBaseUrl}/socket.io/:path*`,
       },
     ];
   },
