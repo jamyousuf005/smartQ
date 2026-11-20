@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createAdminClient } from '@/lib/supabase/server';
+import { createClient, createAdminClient } from '@/lib/supabase/server';
 
 /**
  * @swagger
@@ -38,9 +38,24 @@ import { createAdminClient } from '@/lib/supabase/server';
 
 export async function POST(request: Request) {
   try {
+    const authClient = await createClient();
+    const { data: { user } } = await authClient.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Authentication required' }, { status: 401 });
+    }
+
+    const { data: profile } = await authClient
+      .from('profiles')
+      .select('role, clinic_id')
+      .eq('id', user.id)
+      .single();
+    if (profile?.role !== 'admin' || !profile.clinic_id) {
+      return NextResponse.json({ success: false, error: 'Clinic administrator access required' }, { status: 403 });
+    }
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
-    const folder = (formData.get('folder') as string) || 'doctors';
+    const folder = formData.get('folder') || 'doctors';
 
     if (!file) {
       return NextResponse.json(
@@ -49,29 +64,38 @@ export async function POST(request: Request) {
       );
     }
 
-    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
+    const allowedTypes: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+    };
+    if (typeof folder !== 'string' || !['clinics', 'doctors'].includes(folder)) {
+      return NextResponse.json({ success: false, error: 'Invalid upload folder' }, { status: 400 });
+    }
+    if (!Object.hasOwn(allowedTypes, file.type)) {
       return NextResponse.json(
         { success: false, error: 'Invalid file format. Allowed formats: PNG, JPG, JPEG, WEBP' },
         { status: 400 }
       );
     }
+    if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+      return NextResponse.json({ success: false, error: 'Image must be between 1 byte and 5 MB' }, { status: 400 });
+    }
 
     const fileBuffer = Buffer.from(await file.arrayBuffer());
-    const fileExt = file.name.split('.').pop() || 'png';
-    const fileName = `${folder}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
+    const fileName = `${profile.clinic_id}/${folder}/${crypto.randomUUID()}.${allowedTypes[file.type]}`;
 
     const supabaseAdmin = createAdminClient();
 
     // 1. Ensure bucket 'smartq' exists or create it
     const bucketName = 'smartq';
     const { data: buckets } = await supabaseAdmin.storage.listBuckets();
-    const bucketExists = (buckets || []).some((b: any) => b.name === bucketName);
+    const bucketExists = (buckets || []).some((bucket) => bucket.name === bucketName);
 
     if (!bucketExists) {
       await supabaseAdmin.storage.createBucket(bucketName, {
         public: true,
-        allowedMimeTypes: allowedTypes,
+        allowedMimeTypes: Object.keys(allowedTypes),
       });
     }
 
@@ -80,7 +104,7 @@ export async function POST(request: Request) {
       .from(bucketName)
       .upload(fileName, fileBuffer, {
         contentType: file.type,
-        upsert: true,
+        upsert: false,
       });
 
     if (uploadErr) {
@@ -105,10 +129,10 @@ export async function POST(request: Request) {
         fileName,
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error('Error uploading file:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to upload file' },
+      { success: false, error: err instanceof Error ? err.message : 'Failed to upload file' },
       { status: 500 }
     );
   }

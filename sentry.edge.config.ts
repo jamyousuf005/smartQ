@@ -7,6 +7,23 @@ if (dsn) {
     dsn,
     environment: process.env.NODE_ENV || "development",
     tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
+    sendDefaultPii: false,
+    beforeSend(event) {
+      if (event.request) {
+        event.request.data = undefined;
+        event.request.query_string = undefined;
+        if (event.request.url) {
+          try {
+            const url = new URL(event.request.url);
+            event.request.url = `${url.origin}${url.pathname}`;
+          } catch {
+            event.request.url = '[Filtered URL]';
+          }
+        }
+      }
+      if (event.user) event.user = { id: event.user.id };
+      return event;
+    },
   });
 }
 

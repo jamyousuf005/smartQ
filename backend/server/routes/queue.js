@@ -1,8 +1,9 @@
 import express from 'express';
 import { createAdminClient, requireAuth, requireAdmin, optionalAuth } from '../supabase.js';
+import { captureRouteError } from '../observability.js';
 import redisClient from '../redisClient.js';
 import { queueControlSchema } from '../schemas.js';
-import { format12HourTime, getLocalDate, getLocalTimeParts, to24HourTime, isShiftCurrentlyActive } from '../utils/time.js';
+import { format12HourTime, toIsoTimestamp, getLocalDate, getLocalTimeParts, to24HourTime, isShiftCurrentlyActive } from '../utils/time.js';
 
 export const queueRouter = express.Router();
 
@@ -502,6 +503,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
 
     return res.json({ success: true, data: privateQueueState });
   } catch (err) {
+    captureRouteError(req, err, '/api/admin/queue/control');
     console.error('Error executing queue control:', err);
     return res.status(500).json({ success: false, error: err.message || 'Failed to execute queue control' });
   }
@@ -614,7 +616,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
     // Fetch all tokens for this doctor on target date
     const { data: tokens } = await queryClient
       .from('tokens')
-      .select('id, token_number, patient_id, walk_in_patient_name, walk_in_patient_phone, status, estimated_time, profiles(name)')
+      .select('id, token_number, patient_id, walk_in_patient_name, walk_in_patient_phone, status, estimated_time, created_at, profiles(name)')
       .eq('doctor_id', doctorId)
       .eq('appointment_date', targetDate)
       .order('token_number', { ascending: true });
@@ -655,6 +657,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
 
       // estimatedTime is null if paused
       const estimatedTime = queue?.is_paused ? null : format12HourTime(t.estimated_time);
+      const estimatedAt = queue?.is_paused ? null : toIsoTimestamp(t.estimated_time);
 
       return {
         id: t.id,
@@ -662,6 +665,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
         patientName: displayName,
         status: t.status,
         estimatedTime: estimatedTime,
+        estimatedAt,
         tokenType: isWalkIn ? 'walk_in' : 'online_app',
         createdAt: t.created_at,
       };
@@ -709,6 +713,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
       }
     });
   } catch (err) {
+    captureRouteError(req, err, '/api/patient/queue/live/[doctorId]');
     console.error('Error fetching live queue:', err);
     return res.status(500).json({ success: false, error: err.message || 'Failed to fetch live queue' });
   }

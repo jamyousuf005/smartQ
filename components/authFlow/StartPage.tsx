@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import { createClient } from '@/lib/supabase/client';
 import { LoadingScreen } from '@/components/ui/LoadingScreen';
 import { Button } from '@/components/ui/button';
@@ -158,12 +159,14 @@ function AuthSplitLayout({
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col md:flex-row bg-white">
       {/* Left Column: Full-height 3D Clinic Illustration */}
-      <div className="hidden md:block md:w-1/2 h-full relative overflow-hidden bg-slate-900 border-r border-gray-100">
-        <img
+      <div className="hidden md:block md:w-1/2 h-full relative overflow-hidden bg-white border-r border-gray-100">
+        <Image
           src={imageSrc}
           alt={imageAlt}
-          className="absolute inset-0 w-full h-full object-cover object-top"
-          style={{ imageRendering: 'auto' }}
+          fill
+          sizes="(max-width: 768px) 0vw, 50vw"
+          className="object-cover object-top"
+          loading="eager"
         />
       </div>
 

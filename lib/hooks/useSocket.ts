@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
+import { createClient } from '@/lib/supabase/client';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001';
 
@@ -12,30 +13,32 @@ export function useSocket(roomId?: string, roomType?: 'clinic' | 'doctor') {
 
   useEffect(() => {
     if (!globalSocket) {
+      const supabase = createClient();
       globalSocket = io(API_URL, {
         transports: ['websocket'],
         reconnectionAttempts: 10,
         reconnectionDelay: 1000,
+        auth: (callback) => {
+          void supabase.auth.getSession().then(({ data: { session } }) => {
+            callback({ token: session?.access_token });
+          });
+        },
       });
     }
 
-    setSocket(globalSocket);
+    const socketInstance = globalSocket;
+    queueMicrotask(() => setSocket(socketInstance));
 
     const onConnect = () => setIsConnected(true);
     const onDisconnect = () => setIsConnected(false);
 
-    if (globalSocket.connected) {
-      setIsConnected(true);
-    }
-
-    globalSocket.on('connect', onConnect);
-    globalSocket.on('disconnect', onDisconnect);
+    socketInstance.on('connect', onConnect);
+    socketInstance.on('disconnect', onDisconnect);
+    if (socketInstance.connected) queueMicrotask(onConnect);
 
     return () => {
-      if (globalSocket) {
-        globalSocket.off('connect', onConnect);
-        globalSocket.off('disconnect', onDisconnect);
-      }
+      socketInstance.off('connect', onConnect);
+      socketInstance.off('disconnect', onDisconnect);
     };
   }, []);
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
+import { captureApiError } from '@/lib/observability/api-error';
 
 /**
  * @swagger
@@ -134,6 +135,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (err: any) {
+    captureApiError(err, '/api/patient/profile', 'GET');
     console.error('Error fetching patient profile:', err);
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to fetch patient profile' },
@@ -182,6 +184,7 @@ export async function PATCH(request: Request) {
       .single();
 
     if (error || !updatedProfile) {
+      if (error) captureApiError(error, '/api/patient/profile', 'PATCH');
       console.error('Error updating profile:', error);
       return NextResponse.json(
         { success: false, error: error?.message || 'Profile not found or failed to update' },
@@ -211,6 +214,7 @@ export async function PATCH(request: Request) {
       data: updatedProfileData,
     });
   } catch (err: any) {
+    captureApiError(err, '/api/patient/profile', 'PATCH');
     console.error('Error updating patient profile:', err);
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to update profile' },

@@ -49,6 +49,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { getClinicDate, DEFAULT_CLINIC_TIMEZONE } from '@/lib/utils/time';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { captureApiError } from '@/lib/observability/api-error';
 
 export async function GET(
   request: Request,
@@ -143,6 +144,7 @@ export async function GET(
           .neq('status', 'cancelled');
           
         if (countError) {
+          captureApiError(countError, '/api/patient/doctors/[id]/available-dates', 'GET');
           console.error(`Error counting tokens for date ${targetDateStr}:`, countError);
           continue; // Safely skip this day if DB query fails rather than assuming 0 booked
         }
@@ -182,6 +184,7 @@ export async function GET(
     });
 
   } catch (err: any) {
+    captureApiError(err, '/api/patient/doctors/[id]/available-dates', 'GET');
     console.error('Available Dates API Error:', err);
     return NextResponse.json({ success: false, error: err.message || 'Failed to fetch available dates' }, { status: 500 });
   }

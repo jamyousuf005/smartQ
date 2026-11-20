@@ -31,6 +31,15 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
+  if (
+    request.nextUrl.pathname === '/welcome' &&
+    request.cookies.get('clinicq_onboarding_complete')?.value === 'true'
+  ) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/'
+    return NextResponse.redirect(url)
+  }
+
   // Protect routes here, modify array as needed
   const protectedRoutes = ['/admin', '/patient']
   const isProtectedRoute = protectedRoutes.some(route => request.nextUrl.pathname.startsWith(route))

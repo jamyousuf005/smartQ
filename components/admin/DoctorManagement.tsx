@@ -18,6 +18,7 @@ import { Skeleton } from '../ui/skeleton';
 import { AddDoctorDialog } from './AddDoctorDialog';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
 import { toast } from 'sonner';
+import * as Sentry from '@sentry/nextjs';
 import { createClient } from '@/lib/supabase/client';
 import { format12HourTime as formatTime12h, isDoctorWorkingOnDate } from '@/lib/utils/time';
 
@@ -116,7 +117,7 @@ export function DoctorManagement() {
           const { data: { session } } = await supabase.auth.getSession();
           
           const queueAction = newStatus ? 'resume-queue' : 'pause-queue';
-          await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
+          const queueResponse = await fetch('/api/admin/queue/control', {
             method: 'PATCH',
             headers: { 
               'Content-Type': 'application/json',
@@ -124,8 +125,12 @@ export function DoctorManagement() {
             },
             body: JSON.stringify({ doctorId, action: queueAction }),
           });
+          if (!queueResponse.ok) {
+            throw new Error(`Queue state sync failed with status ${queueResponse.status}`);
+          }
         } catch (qErr) {
           console.error('Queue state error:', qErr);
+          Sentry.captureException(qErr, { tags: { area: 'doctor-management', action: 'sync-queue-state' } });
         }
 
       } else {

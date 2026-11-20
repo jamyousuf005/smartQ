@@ -1,5 +1,5 @@
-import StartPage from "@/components/authFlow/StartPage";
+import FirstVisitGate from "@/components/authFlow/FirstVisitGate";
 
 export default function Home() {
-  return <StartPage />;
+  return <FirstVisitGate />;
 }

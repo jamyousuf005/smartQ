@@ -77,3 +77,23 @@ export function setSentryAuthContext(user, clinicId = null) {
   }
 }
 
+/** Capture handled route failures with request correlation and a PHI-free route label. */
+export function captureRouteError(req, error, route) {
+  if (!process.env.SENTRY_DSN) return;
+
+  req.sentryErrorCaptured = true;
+  Sentry.withScope((scope) => {
+    scope.setLevel('error');
+    scope.setTag('layer', 'express-api');
+    scope.setTag('api_route', route);
+    scope.setTag('http_method', req.method);
+    scope.setTag('request_id', req.requestId || 'unavailable');
+    scope.setContext('request', {
+      requestId: req.requestId || null,
+      method: req.method,
+      route,
+    });
+    Sentry.captureException(error instanceof Error ? error : new Error(String(error)));
+  });
+}
+

@@ -7,6 +7,7 @@ import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { randomUUID } from 'crypto';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,15 +32,59 @@ import { createAuthClient, createAdminClient, requireAuth, requireAdmin } from '
 const app = express();
 const server = http.createServer(app);
 const PORT = process.env.PORT || 8001;
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 // Middleware
-app.use(cors());
+app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : false }));
+
+// Correlate client reports with backend logs without recording request bodies or query strings.
+app.use((req, res, next) => {
+  const requestId = randomUUID();
+  const startedAt = Date.now();
+  req.requestId = requestId;
+  res.setHeader('X-Request-ID', requestId);
+
+  res.on('finish', () => {
+    if (res.statusCode < 400) return;
+
+    const endpoint = req.route?.path
+      ? `${req.baseUrl || ''}${req.route.path}`
+      : 'unmatched';
+    const details = {
+      requestId,
+      method: req.method,
+      endpoint,
+      status: res.statusCode,
+      durationMs: Date.now() - startedAt,
+    };
+
+    console[res.statusCode >= 500 ? 'error' : 'warn'](JSON.stringify(details));
+
+    if (res.statusCode >= 500 && process.env.SENTRY_DSN && !req.sentryErrorCaptured) {
+      Sentry.withScope((scope) => {
+        scope.setLevel('error');
+        scope.setTag('layer', 'express-api');
+        scope.setTag('request_id', requestId);
+        scope.setTag('http_method', req.method);
+        scope.setTag('http_status', String(res.statusCode));
+        scope.setTag('api_route', endpoint);
+        scope.setContext('request', details);
+        Sentry.captureMessage('Express API returned a server error');
+      });
+    }
+  });
+
+  next();
+});
 app.use(express.json());
 
 // Socket.io initialization (forces websocket transport, disabling polling)
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: allowedOrigins.length ? allowedOrigins : false,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
   },
   transports: ['websocket'], // Disable polling for a pure WebSocket connection
@@ -102,6 +147,20 @@ app.use('/api/patient/tokens', tokensRouter);
 app.use('/api/admin/tokens', tokensRouter); // tokensRouter handles /walk-in
 app.use('/api/admin/doctors', doctorsRouter);
 
+io.use(async (socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    if (!token || typeof token !== 'string') return next(new Error('Unauthorized'));
+    const authClient = createAuthClient(token);
+    const { data: { user }, error } = await authClient.auth.getUser(token);
+    if (error || !user) return next(new Error('Unauthorized'));
+    socket.data.userId = user.id;
+    next();
+  } catch {
+    next(new Error('Unauthorized'));
+  }
+});
+
 io.on('connection', (socket) => {
   console.log(`⚡ Socket connected: ${socket.id}`);
 
@@ -110,36 +169,35 @@ io.on('connection', (socket) => {
     if (process.env.SENTRY_DSN) Sentry.captureException(err);
   });
 
-  // Room subscriptions
-  socket.on('join:clinic', (clinicId) => {
-    if (clinicId) {
-      socket.join(`clinic:${clinicId}`);
-      console.log(`Socket ${socket.id} joined clinic room: clinic:${clinicId}`);
+  const queryClient = createAdminClient();
+  const joinRoom = async (type, id) => {
+    if (typeof id !== 'string' || id.length > 64) return;
+    try {
+      if (type === 'token') {
+        const { data } = await queryClient.from('tokens').select('id, patient_id, clinic_id').eq('id', id).maybeSingle();
+        if (data && (data.patient_id === socket.data.userId || await isClinicAdmin(socket.data.userId, data.clinic_id))) {
+          socket.join(`token:${id}`);
+        }
+        return;
+      }
+      if (type === 'doctor') {
+        const { data } = await queryClient.from('doctors').select('id, clinic_id').eq('id', id).maybeSingle();
+        if (data && await isClinicAdmin(socket.data.userId, data.clinic_id)) socket.join(`doctor:${id}`);
+        return;
+      }
+      if (type === 'clinic' && await isClinicAdmin(socket.data.userId, id)) socket.join(`clinic:${id}`);
+    } catch (err) {
+      console.error('Socket room authorization failed:', err?.message || err);
     }
-  });
+  };
+  const isClinicAdmin = async (userId, clinicId) => {
+    const { data } = await queryClient.from('profiles').select('clinic_id, role').eq('id', userId).maybeSingle();
+    return data?.role === 'admin' && data.clinic_id === clinicId;
+  };
 
-  socket.on('join:doctor', (doctorId) => {
-    if (doctorId) {
-      socket.join(`doctor:${doctorId}`);
-      console.log(`Socket ${socket.id} joined doctor room: doctor:${doctorId}`);
-    }
-  });
-
-  // Authenticated/authorized token holder room join
-  socket.on('join:token', (tokenId) => {
-    if (tokenId && typeof tokenId === 'string') {
-      socket.join(`token:${tokenId}`);
-      console.log(`Socket ${socket.id} joined token room: token:${tokenId}`);
-    }
-  });
-
-  // Only allow joining public rooms through generic 'join'
-  socket.on('join', (roomName) => {
-    if (typeof roomName === 'string' && (roomName.startsWith('doctor:') || roomName.startsWith('clinic:') || roomName.startsWith('token:'))) {
-      socket.join(roomName);
-      console.log(`Socket ${socket.id} joined generic room: ${roomName}`);
-    }
-  });
+  socket.on('join:clinic', (id) => void joinRoom('clinic', id));
+  socket.on('join:doctor', (id) => void joinRoom('doctor', id));
+  socket.on('join:token', (id) => void joinRoom('token', id));
 
   socket.on('disconnect', () => {
     console.log(`⚡ Socket disconnected: ${socket.id}`);

@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
+import { captureRouteError } from '../observability.js';
 
 export const doctorsRouter = express.Router();
 
@@ -96,6 +97,7 @@ doctorsRouter.patch('/:id/availability', requireAuth, async (req, res) => {
       },
     });
   } catch (err) {
+    captureRouteError(req, err, '/api/admin/doctors/[id]/availability');
     console.error('Error updating doctor availability:', err);
     res.status(500).json({ success: false, error: err.message || 'Failed to update doctor availability' });
   }

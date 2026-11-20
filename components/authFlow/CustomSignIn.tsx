@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Mail, Lock, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import GoogleAuthButton from "@/components/authFlow/GoogleAuthButton";
+import { Skeleton } from '@/components/ui/skeleton';
 
 export default function CustomSignIn({
   onSignUpClick,
@@ -27,14 +28,19 @@ export default function CustomSignIn({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
   const router = useRouter();
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user) {
-        router.push('/auth-callback');
-      }
+    let isActive = true;
+    void supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!isActive) return;
+      if (user) router.replace('/auth-callback');
+      else setIsCheckingSession(false);
+    }).catch(() => {
+      if (isActive) setIsCheckingSession(false);
     });
+    return () => { isActive = false; };
   }, [router, supabase]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -55,9 +61,9 @@ export default function CustomSignIn({
       } else {
         setError("Please verify your email address before signing in.");
       }
-    } catch (err: any) {
-      const errorMsg = err instanceof Error ? err.toString() : (typeof err === 'object' ? JSON.stringify(err) : String(err));
-      setError(err?.message || errorMsg || "Failed to sign in");
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      setError(errorMsg || "Failed to sign in");
     } finally {
       setIsLoading(false);
     }
@@ -174,8 +180,29 @@ export default function CustomSignIn({
     </div>
   );
 
+  const signInSkeleton = (
+    <div className={asCard ? 'w-full max-w-sm mx-auto space-y-6' : 'bg-white rounded-3xl shadow-xl p-8 relative space-y-6'} aria-label="Loading sign-in form" aria-busy="true">
+      <div className="space-y-2">
+        <Skeleton className="h-8 w-2/3" />
+        <Skeleton className="h-4 w-4/5" />
+      </div>
+      <div className="space-y-2">
+        <Skeleton className="h-3 w-28" />
+        <Skeleton className="h-11 w-full rounded-xl" />
+      </div>
+      <div className="space-y-2">
+        <Skeleton className="h-3 w-20" />
+        <Skeleton className="h-11 w-full rounded-xl" />
+      </div>
+      <Skeleton className="h-4 w-28 ml-auto" />
+      <Skeleton className="h-11 w-full rounded-xl" />
+      <Skeleton className="h-11 w-full rounded-xl" />
+      <Skeleton className="h-4 w-48 mx-auto" />
+    </div>
+  );
+
   if (asCard) {
-    return formBody;
+    return isCheckingSession ? signInSkeleton : formBody;
   }
 
   return (
@@ -206,7 +233,7 @@ export default function CustomSignIn({
           </p>
         </div>
 
-        {formBody}
+        {isCheckingSession ? signInSkeleton : formBody}
       </motion.div>
     </div>
   );

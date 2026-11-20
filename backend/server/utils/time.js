@@ -1,5 +1,11 @@
 export const DEFAULT_CLINIC_TIMEZONE = 'Asia/Karachi';
 
+export function toIsoTimestamp(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 /**
  * Formats a 24h time ("16:00") or ISO timestamp ("2026-10-29T15:30:00Z") into a 12h display string in clinic timezone.
  */

@@ -172,7 +172,7 @@ function LiveQueueDisplayInternal() {
         return;
       }
       
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/tokens/walk-in`, {
+      const res = await fetch('/api/admin/tokens/walk-in', {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -199,6 +199,7 @@ function LiveQueueDisplayInternal() {
         toast.error(json.error || 'Failed to add walk-in patient');
       }
     } catch (err: any) {
+      Sentry.captureException(err, { tags: { area: 'admin-queue', action: 'add-walk-in' } });
       toast.error(err?.message || 'Network error: Unable to add walk-in patient. Please check your connection.');
     } finally {
       setIsAddingWalkIn(false);
@@ -213,7 +214,7 @@ function LiveQueueDisplayInternal() {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
       
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
+      const res = await fetch('/api/admin/queue/control', {
         method: 'PATCH',
         headers: { 
           'Content-Type': 'application/json',
@@ -235,6 +236,7 @@ function LiveQueueDisplayInternal() {
         toast.error(json.error || 'Failed to call next patient. Shift may have ended or queue is paused.');
       }
     } catch (err: any) {
+      Sentry.captureException(err, { tags: { area: 'admin-queue', action: 'next-patient' } });
       toast.error(err?.message || 'Network error: Unable to advance queue. Please check your connection.');
     } finally {
       setIsProcessing(false);
@@ -250,7 +252,7 @@ function LiveQueueDisplayInternal() {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
+      const res = await fetch('/api/admin/queue/control', {
         method: 'PATCH',
         headers: { 
           'Content-Type': 'application/json',
@@ -272,6 +274,7 @@ function LiveQueueDisplayInternal() {
         toast.error(json.error || 'Unable to skip patient. No active waiting token found.');
       }
     } catch (err: any) {
+      Sentry.captureException(err, { tags: { area: 'admin-queue', action: 'skip-patient' } });
       toast.error(err?.message || 'Network error: Unable to skip patient. Please check your connection.');
     } finally {
       setIsProcessing(false);
@@ -290,7 +293,7 @@ function LiveQueueDisplayInternal() {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/queue/control`, {
+      const res = await fetch('/api/admin/queue/control', {
         method: 'PATCH',
         headers: { 
           'Content-Type': 'application/json',
@@ -315,6 +318,7 @@ function LiveQueueDisplayInternal() {
         fetchLiveData();
       }
     } catch (err: any) {
+      Sentry.captureException(err, { tags: { area: 'admin-queue', action: 'toggle-pause' } });
       toast.error(err?.message || 'Network error: Unable to toggle queue pause status.');
     } finally {
       setIsProcessing(false);
@@ -329,7 +333,7 @@ function LiveQueueDisplayInternal() {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
       
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'}/api/admin/tokens/${tokenId}/cancel`, {
+      const res = await fetch(`/api/admin/tokens/${tokenId}/cancel`, {
         method: 'PATCH',
         headers: { 
           'Content-Type': 'application/json',
@@ -344,6 +348,7 @@ function LiveQueueDisplayInternal() {
         toast.error(json.error || `Failed to remove Token #${tokenNumber}. Please try again.`);
       }
     } catch (err: any) {
+      Sentry.captureException(err, { tags: { area: 'admin-queue', action: 'cancel-token' } });
       toast.error(err?.message || `Network error: Unable to remove Token #${tokenNumber}.`);
     }
   };

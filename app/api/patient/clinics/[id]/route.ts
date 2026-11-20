@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { format12HourTime } from '@/lib/utils/time';
+import { captureApiError } from '@/lib/observability/api-error';
 
 /**
  * @swagger
@@ -82,6 +83,7 @@ export async function GET(
       },
     });
   } catch (err: any) {
+    captureApiError(err, '/api/patient/clinics/[id]', 'GET');
     console.error('Error fetching clinic details for patient:', err);
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to retrieve clinic' },

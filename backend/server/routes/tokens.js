@@ -1,9 +1,9 @@
 import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
-import { executeMonitoredRpc } from '../observability.js';
+import { executeMonitoredRpc, captureRouteError } from '../observability.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
-import { format12HourTime, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime, DEFAULT_CLINIC_TIMEZONE } from '../utils/time.js';
+import { format12HourTime, toIsoTimestamp, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime, DEFAULT_CLINIC_TIMEZONE } from '../utils/time.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 
 export const tokensRouter = express.Router();
@@ -354,6 +354,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
       status: token.status,
       queueStatus: isFuture ? 'scheduled' : 'open',
       estimatedTime: estimatedTime ? format12HourTime(estimatedTime) : null,
+      estimatedAt: toIsoTimestamp(estimatedTime),
       tokensAhead,
       estimatedWaitMinutes,
       tokenType: 'walk_in',
@@ -428,6 +429,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
 
     res.status(201).json({ success: true, message: `Walk-in Token #${token.token_number} issued successfully!`, data: responsePayload });
   } catch (err) {
+    captureRouteError(req, err, '/api/admin/tokens/walk-in');
     console.error('Walk-in Token Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to issue walk-in token' });
   }
@@ -685,6 +687,7 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
       status: token.status,
       queueStatus: isFuture ? 'scheduled' : 'open',
       estimatedTime: estimatedTime ? format12HourTime(estimatedTime) : null,
+      estimatedAt: toIsoTimestamp(estimatedTime),
       tokensAhead,
       estimatedWaitMinutes,
       createdAt: token.created_at,
@@ -757,6 +760,7 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
 
     res.status(201).json({ success: true, message: `Token #${token.token_number} booked successfully!`, data: responsePayload });
   } catch (err) {
+    captureRouteError(req, err, '/api/patient/tokens');
     console.error('Token Booking Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to book token' });
   }
@@ -827,6 +831,7 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
         isWalkIn,
         status: t.status,
         estimatedTime: format12HourTime(t.estimated_time),
+        estimatedAt: toIsoTimestamp(t.estimated_time),
         notes: t.notes || '',
         createdAt: t.created_at,
       };
@@ -834,6 +839,7 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
 
     res.json({ success: true, count: formattedTokens.length, data: formattedTokens });
   } catch (err) {
+    captureRouteError(req, err, '/api/patient/tokens');
     console.error('Token GET Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to retrieve tokens' });
   }
@@ -919,11 +925,13 @@ tokensRouter.get('/:id', requireAuth, async (req, res) => {
           patientsAhead: tokensAhead,
           estimatedWaitMinutes,
           estimatedTime: format12HourTime(token.estimated_time),
+          estimatedAt: toIsoTimestamp(token.estimated_time),
         },
         createdAt: token.created_at,
       },
     });
   } catch (err) {
+    captureRouteError(req, err, '/api/patient/tokens/[id]');
     console.error('Token GET /:id Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to track token' });
   }
@@ -1018,6 +1026,7 @@ tokensRouter.patch('/:id/cancel', requireAuth, async (req, res) => {
       data: { id: updatedToken.id, tokenNumber: updatedToken.token_number, status: updatedToken.status },
     });
   } catch (err) {
+    captureRouteError(req, err, '/api/patient/tokens/[id]/cancel');
     console.error('Token Cancel Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to cancel token' });
   }

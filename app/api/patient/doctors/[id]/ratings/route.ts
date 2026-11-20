@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
+import { captureApiError } from '@/lib/observability/api-error';
 
 /**
  * @swagger
@@ -60,6 +61,7 @@ export async function GET(
       .order('created_at', { ascending: false });
 
     if (ratingsErr) {
+      captureApiError(ratingsErr, '/api/patient/doctors/[id]/ratings', 'GET');
       return NextResponse.json(
         { success: false, error: ratingsErr.message },
         { status: 500 }
@@ -105,6 +107,7 @@ export async function GET(
       },
     });
   } catch (err: any) {
+    captureApiError(err, '/api/patient/doctors/[id]/ratings', 'GET');
     console.error('Error fetching doctor ratings:', err);
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to fetch doctor ratings' },
@@ -258,6 +261,7 @@ export async function POST(
       .single();
 
     if (insertErr || !rating) {
+      if (insertErr) captureApiError(insertErr, '/api/patient/doctors/[id]/ratings', 'POST');
       console.error('Error inserting rating:', insertErr);
       return NextResponse.json(
         { success: false, error: insertErr?.message || 'Failed to submit rating' },
@@ -276,16 +280,21 @@ export async function POST(
       const avgRating = Number((totalStars / doctorRatings.length).toFixed(1));
 
       // Update doctor's aggregate rating in database
-      await queryClient
+      const { error: doctorUpdateError } = await queryClient
         .from('doctors')
         .update({ rating: avgRating, updated_at: new Date().toISOString() })
         .eq('id', doctorId);
+
+      if (doctorUpdateError) {
+        captureApiError(doctorUpdateError, '/api/patient/doctors/[id]/ratings/aggregate', 'POST');
+      }
 
       // Invalidate Redis cache so Admin Dashboard & Patient APIs immediately see the new rating
       if (redis) {
         try {
           await redis.del(`doctors:clinic:${clinicId}`);
         } catch (cacheErr) {
+          captureApiError(cacheErr, '/api/patient/doctors/[id]/ratings/cache', 'POST');
           console.error('Redis cache clear error:', cacheErr);
         }
       }
@@ -308,6 +317,7 @@ export async function POST(
       { status: 201 }
     );
   } catch (err: any) {
+    captureApiError(err, '/api/patient/doctors/[id]/ratings', 'POST');
     console.error('Error submitting rating:', err);
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to submit rating' },

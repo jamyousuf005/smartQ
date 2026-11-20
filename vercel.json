@@ -17,6 +17,10 @@
       "destination": "https://smart-q-drqx-seven.vercel.app/api/admin/doctors/$1"
     },
     {
+      "source": "/api/patient/queue/(.*)",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/patient/queue/$1"
+    },
+    {
       "source": "/api/patient/tokens/(.*)",
       "destination": "https://smart-q-drqx-seven.vercel.app/api/patient/tokens/$1"
     },

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { format12HourTime } from '@/lib/utils/time';
+import { captureApiError } from '@/lib/observability/api-error';
 
 /**
  * @swagger
@@ -57,6 +58,7 @@ export async function GET(request: Request) {
     const { data: clinics, error } = await query;
 
     if (error) {
+      captureApiError(error, '/api/patient/clinics', 'GET');
       console.error('Database query error:', error);
       return NextResponse.json(
         { success: false, error: error.message },
@@ -106,6 +108,7 @@ export async function GET(request: Request) {
       }
     );
   } catch (err: any) {
+    captureApiError(err, '/api/patient/clinics', 'GET');
     console.error('Unexpected error fetching clinics:', err);
     return NextResponse.json(
       { success: false, error: err?.message || 'Failed to fetch clinics' },
