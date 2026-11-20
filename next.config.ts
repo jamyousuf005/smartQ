@@ -65,10 +65,6 @@ const nextConfig: NextConfig = {
         destination: `${apiBaseUrl}/api/admin/queue/:path*`,
       },
       {
-        source: '/api/admin/doctors/:path*',
-        destination: `${apiBaseUrl}/api/admin/doctors/:path*`,
-      },
-      {
         source: '/api/queue',
         destination: `${apiBaseUrl}/api/queue`,
       },
