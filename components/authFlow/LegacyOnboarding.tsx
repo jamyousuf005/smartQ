@@ -99,7 +99,7 @@ function SplashScreen({ onGetStarted, onSkipTour }: { onGetStarted: () => void; 
         <div className="order-2 mx-auto flex h-full w-full max-w-[820px] items-center lg:order-1">
           <AnimatePresence mode="wait">
             <motion.div key="splash-image" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.25 }} className="w-full">
-              <Image src="/splash1.png" alt="Clinic doctor presenting a live queue and visit statistics" width={1000} height={755} priority className="max-h-full h-auto w-full object-contain" />
+              <Image src="/splash1.webp" alt="Clinic doctor presenting a live queue and visit statistics" width={1000} height={755} sizes="(max-width: 639px) calc(100vw - 2.5rem), (max-width: 1023px) calc(100vw - 5rem), min(42vw, 820px)" priority className="max-h-full h-auto w-full object-contain" />
             </motion.div>
           </AnimatePresence>
         </div>
@@ -113,8 +113,8 @@ function SplashScreen({ onGetStarted, onSkipTour }: { onGetStarted: () => void; 
   );
 }
 const slides = [
-  { id: 1, image: '/clinicq-doctor-availability.png', alt: 'Doctor availability dashboard showing room status and daily patient load', title: 'Know who is ready to consult.', description: 'See room assignments and daily patient load. Update doctor availability as the day changes.' },
-  { id: 2, image: '/clinicq-queue-management.png', alt: 'Doctor queue dashboard showing patients waiting and a call next control', title: 'Keep every queue moving.', description: 'Call the next patient, update visit status, and prioritize urgent arrivals across doctor queues.' },
+  { id: 1, image: '/clinicq-doctor-availability.webp', alt: 'Doctor availability dashboard showing room status and daily patient load', title: 'Know who is ready to consult.', description: 'See room assignments and daily patient load. Update doctor availability as the day changes.' },
+  { id: 2, image: '/clinicq-queue-management.webp', alt: 'Doctor queue dashboard showing patients waiting and a call next control', title: 'Keep every queue moving.', description: 'Call the next patient, update visit status, and prioritize urgent arrivals across doctor queues.' },
 ];
 
 function OnboardingSlides({ onComplete, onBackToWelcome }: { onComplete: () => void; onBackToWelcome: () => void }) {
@@ -133,7 +133,7 @@ function OnboardingSlides({ onComplete, onBackToWelcome }: { onComplete: () => v
         <div className="order-2 mx-auto w-full max-w-[820px] lg:order-1">
           <AnimatePresence mode="wait">
             <motion.div key={currentSlide} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.25 }} className="w-full">
-              <Image src={slides[currentSlide].image} alt={slides[currentSlide].alt} width={1140} height={695} priority className="max-h-[calc(100svh-260px)] h-auto w-full object-contain" />
+              <Image src={slides[currentSlide].image} alt={slides[currentSlide].alt} width={1140} height={695} sizes="(max-width: 639px) calc(100vw - 2.5rem), (max-width: 1023px) calc(100vw - 5rem), min(42vw, 820px)" priority className="max-h-[calc(100svh-260px)] h-auto w-full object-contain" />
             </motion.div>
           </AnimatePresence>
         </div>
@@ -173,7 +173,7 @@ function InteractiveNameEntry({ onContinue, onBack, onSkip }: { onContinue: (nam
           </form>
         </motion.section>
         <div className="order-2 mx-auto flex h-full w-full max-w-[820px] items-center justify-center lg:order-2">
-          <AnimatePresence mode="wait"><motion.div key="name-entry-image" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.25 }} className="w-full"><Image src="/clinicq-name-entry-illustration.png" alt="Clinic doctor writing at a desk beside a laptop" width={990} height={825} priority className="max-h-[calc(100svh-260px)] h-auto w-full object-contain" /></motion.div></AnimatePresence>
+        <AnimatePresence mode="wait"><motion.div key="name-entry-image" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.25 }} className="w-full"><Image src="/clinicq-name-entry-illustration.webp" alt="Clinic doctor writing at a desk beside a laptop" width={990} height={825} sizes="(max-width: 639px) calc(100vw - 2.5rem), (max-width: 1023px) calc(100vw - 5rem), min(42vw, 820px)" priority className="max-h-[calc(100svh-260px)] h-auto w-full object-contain" /></motion.div></AnimatePresence>
         </div>
       </div>
     </OnboardingLayout>
@@ -194,7 +194,7 @@ function PersonalizedHello({ name, onBack }: { name: string; onBack: () => void 
       </header>
       <div className="mx-auto grid h-[calc(100svh-168px)] max-w-[1600px] grid-cols-1 grid-rows-[1fr_auto] items-center gap-2 overflow-hidden px-5 sm:px-10 lg:grid-cols-[1.1fr_0.9fr] lg:grid-rows-1 lg:gap-4 lg:px-14 lg:pb-20">
         <motion.div initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3 }} className="order-2 mx-auto flex w-full max-w-[800px] items-center lg:order-1">
-          <Image src="/wellcome_with_name.png" alt="ClinicQ receptionist waving a welcome" width={1020} height={805} priority className="h-auto max-h-[22svh] w-full object-contain lg:max-h-[72svh]" />
+          <Image src="/wellcome_with_name.webp" alt="ClinicQ receptionist waving a welcome" width={1020} height={805} sizes="(max-width: 639px) calc(100vw - 2.5rem), (max-width: 1023px) calc(100vw - 5rem), min(50vw, 800px)" priority className="h-auto max-h-[22svh] w-full object-contain lg:max-h-[72svh]" />
         </motion.div>
         <motion.section initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3 }} className="order-1 mx-auto w-full max-w-[600px] text-center lg:order-2 lg:pl-7 lg:text-left">
           <h1 className="text-4xl font-bold leading-[1.05] tracking-tight text-slate-950 sm:text-6xl xl:text-7xl">Hello,<br /><span className="text-teal-700">{name || 'there'}!</span></h1>

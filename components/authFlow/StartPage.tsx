@@ -100,7 +100,7 @@ export default function StartPage() {
     case 'sign-up':
       return (
         <AuthSplitLayout
-          imageSrc="/clinicq-signup.jpg"
+          imageSrc="/clinicq-signup.webp"
           imageAlt="ClinicQ Receptionist Welcoming Patients"
           onBack={verifyState.isPending ? verifyState.changeEmail : undefined}
           backLabel={verifyState.isPending ? "Change email" : undefined}
@@ -118,7 +118,7 @@ export default function StartPage() {
     case 'forgot-password':
       return (
         <AuthSplitLayout
-          imageSrc="/clinicq-forgot-password.jpg"
+          imageSrc="/clinicq-forgot-password.webp"
           imageAlt="ClinicQ Receptionist - Forgot Password Help"
           onBack={() => navigateToStep('sign-in')}
         >
@@ -128,7 +128,7 @@ export default function StartPage() {
     case 'sign-in':
     default:
       return (
-        <AuthSplitLayout imageSrc="/clinicq-signin.jpg" imageAlt="ClinicQ Receptionist at Clinic Desk">
+        <AuthSplitLayout imageSrc="/clinicq-signin.webp" imageAlt="ClinicQ Receptionist at Clinic Desk">
           <CustomSignIn
             asCard
             onSignUpClick={() => navigateToStep('sign-up')}
