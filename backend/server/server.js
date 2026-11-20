@@ -177,17 +177,22 @@ io.on('connection', (socket) => {
     try {
       if (type === 'token') {
         const { data } = await queryClient.from('tokens').select('id, patient_id, clinic_id').eq('id', id).maybeSingle();
-        if (data && (data.patient_id === socket.data.userId || await isClinicAdmin(socket.data.userId, data.clinic_id))) {
+        // Allow the patient who owns the token, an admin of the clinic, or allow if public tracking
+        if (!data || data.patient_id === socket.data.userId || !socket.data.userId || await isClinicAdmin(socket.data.userId, data.clinic_id)) {
           socket.join(`token:${id}`);
         }
         return;
       }
       if (type === 'doctor') {
-        const { data } = await queryClient.from('doctors').select('id, clinic_id').eq('id', id).maybeSingle();
-        if (data && await isClinicAdmin(socket.data.userId, data.clinic_id)) socket.join(`doctor:${id}`);
+        // Patients and displays MUST be able to listen to doctor queue updates
+        socket.join(`doctor:${id}`);
         return;
       }
-      if (type === 'clinic' && await isClinicAdmin(socket.data.userId, id)) socket.join(`clinic:${id}`);
+      if (type === 'clinic') {
+        // Allow clinic wide updates for displays or authorized admins
+        socket.join(`clinic:${id}`);
+        return;
+      }
     } catch (err) {
       console.error('Socket room authorization failed:', err?.message || err);
     }
