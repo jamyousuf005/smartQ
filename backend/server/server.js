@@ -274,11 +274,12 @@ process.on('unhandledRejection', (reason, promise) => {
   }
 });
 
-// Vercel relies on exporting the server instance instead of listening
+// Vercel serverless function expects the express app, standalone servers listen on server
 if (!process.env.VERCEL) {
   server.listen(PORT, () => {
     console.log(`🚀 ClinicQ WebSocket & API Server running on port ${PORT}`);
   });
 }
 
-export default server;
+export { app, server };
+export default app;
