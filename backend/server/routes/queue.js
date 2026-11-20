@@ -3,7 +3,7 @@ import { createAdminClient, requireAuth, requireAdmin, optionalAuth } from '../s
 import { captureRouteError } from '../observability.js';
 import redisClient from '../redisClient.js';
 import { queueControlSchema } from '../schemas.js';
-import { format12HourTime, toIsoTimestamp, getLocalDate, getLocalTimeParts, to24HourTime, isShiftCurrentlyActive } from '../utils/time.js';
+import { format12HourTime, toIsoTimestamp, getLocalDate, getLocalTimeParts, to24HourTime, getActiveShiftDate } from '../utils/time.js';
 
 export const queueRouter = express.Router();
 
@@ -31,19 +31,22 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     // Determine today in the local clinic/client timezone
     const today = getLocalDate(timeZone);
 
-    const queueDate = appointmentDate || today;
-    const isTargetingToday = queueDate === today;
+    let queueDate = appointmentDate || today;
 
     // 1. Fetch Doctor details
     const { data: doctor } = await queryClient
       .from('doctors')
-      .select('id, name, clinic_id, start_time, end_time, is_available')
+      .select('id, name, clinic_id, start_time, end_time, is_available, working_days')
       .eq('id', doctorId)
       .single();
 
     if (!doctor) {
       return res.status(404).json({ success: false, error: 'Doctor record not found' });
     }
+
+    const activeShiftDate = getActiveShiftDate(doctor.start_time, doctor.end_time, doctor.working_days, timeZone);
+    if (queueDate === today) queueDate = activeShiftDate;
+    const isTargetingToday = queueDate === activeShiftDate;
 
     // Verify tenant isolation: admin's clinic must match the doctor's clinic
     if (doctor.clinic_id !== clinicId) {
@@ -119,7 +122,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
     // Live execution actions (next-patient, skip-patient, start-queue) are strictly for today's live shift
     // EXCEPTION: if a consultation was left in_progress on a past shift/workday, allow next-patient to cleanly complete it
     const liveExecutionActions = ['next-patient', 'skip-patient', 'start-queue'];
-    if (appointmentDate && appointmentDate !== today && liveExecutionActions.includes(action)) {
+    if (appointmentDate && queueDate !== activeShiftDate && liveExecutionActions.includes(action)) {
       if (action === 'next-patient' && isCurrentlyServing) {
         // Allow finishing consultation from a past shift / workday
       } else {
@@ -184,7 +187,9 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
 
       // If shift has not started yet (before opening hour):
       // If a patient is already in progress, ALLOW wrapping up/completing them!
-      if (startTotal !== null && currentTotal < startTotal) {
+      const isOvernight = startTotal !== null && endTotal !== null && startTotal > endTotal;
+      const isBeforeShift = startTotal !== null && currentTotal < startTotal && (!isOvernight || (endTotal !== null && currentTotal > endTotal));
+      if (isBeforeShift) {
         if (action === 'next-patient' && isCurrentlyServing) {
           // Allow wrapping up early consultation
         } else {
@@ -521,7 +526,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
     }
     
     // Default to today if date is not provided
-    const targetDate = date ? String(date).split('T')[0] : getLocalDate();
+    let targetDate = date ? String(date).split('T')[0] : getLocalDate();
     const serverTime = new Date().toISOString();
 
     const queryClient = createAdminClient();
@@ -553,6 +558,10 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Doctor record not found' });
     }
 
+    const todayStr = getLocalDate();
+    const activeShiftDate = getActiveShiftDate(doctor.start_time, doctor.end_time, doctor.working_days);
+    if (targetDate === todayStr) targetDate = activeShiftDate;
+
     const hasAdminAccess = typeof isClinicAdmin === 'function' ? isClinicAdmin(doctor.clinic_id) : false;
 
     // Fetch Queue state for target date
@@ -577,24 +586,18 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
     }
 
     let isShiftEnded = false;
-    const todayStr = getLocalDate();
-    if (targetDate === todayStr && doctor.end_time) {
+    if (targetDate === activeShiftDate && doctor.end_time) {
       const { currentHours, currentMinutes } = getLocalTimeParts();
-      const [endHours, endMinutes] = doctor.end_time.split(':').map(Number);
-      
-      const isOvernight = doctor.start_time && (parseInt(doctor.start_time.split(':')[0]) > endHours);
-      if (!isOvernight) {
-        if (currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes)) {
-          isShiftEnded = true;
-        }
-      } else {
-        const [startHours, startMinutes] = doctor.start_time.split(':').map(Number);
-        const isBeforeStart = currentHours < startHours || (currentHours === startHours && currentMinutes < startMinutes);
-        const isAfterEnd = currentHours > endHours || (currentHours === endHours && currentMinutes > endMinutes);
-        if (isBeforeStart && isAfterEnd) {
-          isShiftEnded = true;
-        }
-      }
+      const currentTotal = currentHours * 60 + currentMinutes;
+      const parsedStart = to24HourTime(doctor.start_time);
+      const parsedEnd = to24HourTime(doctor.end_time);
+      const [startHours, startMinutes] = (parsedStart || '00:00').split(':').map(Number);
+      const [endHours, endMinutes] = parsedEnd.split(':').map(Number);
+      const startTotal = startHours * 60 + (startMinutes || 0);
+      const endTotal = endHours * 60 + (endMinutes || 0);
+      isShiftEnded = startTotal > endTotal
+        ? currentTotal > endTotal && currentTotal < startTotal
+        : currentTotal > endTotal;
     }
 
     // Determine unified queue status

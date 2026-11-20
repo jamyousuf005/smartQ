@@ -188,6 +188,36 @@ export function isShiftCurrentlyActive(
   }
 }
 
+/** Gets the clinic-local start date for an overnight shift that is active after midnight. */
+export function getActiveShiftDate(
+  startTime: string | null | undefined,
+  endTime: string | null | undefined,
+  workingDays: string[] | null | undefined,
+  date: Date = new Date(),
+  timeZone: string = DEFAULT_CLINIC_TIMEZONE
+): string {
+  const today = getClinicDate(date, timeZone);
+  const parsedStart = to24HourTime(startTime);
+  const parsedEnd = to24HourTime(endTime);
+  if (!parsedStart || !parsedEnd) return today;
+
+  const [startHours, startMinutes] = parsedStart.split(':').map(Number);
+  const [endHours, endMinutes] = parsedEnd.split(':').map(Number);
+  const startTotal = startHours * 60 + (startMinutes || 0);
+  const endTotal = endHours * 60 + (endMinutes || 0);
+  if (startTotal <= endTotal) return today;
+
+  const { currentHours, currentMinutes } = getClinicTimeParts(date, timeZone);
+  if (currentHours * 60 + currentMinutes > endTotal) return today;
+
+  const [year, month, day] = today.split('-').map(Number);
+  const previousDate = new Date(Date.UTC(year, month - 1, day - 1));
+  const dayName = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][previousDate.getUTCDay()];
+  return workingDays && JSON.stringify(workingDays).toLowerCase().includes(dayName.toLowerCase())
+    ? previousDate.toISOString().slice(0, 10)
+    : today;
+}
+
 /**
  * Resolves a date string ("YYYY-MM-DD") and local 24h time ("HH:MM") in a given timeZone to a true UTC ISO string.
  */

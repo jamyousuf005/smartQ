@@ -25,7 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Calendar as CalendarComponent } from '../ui/calendar';
 import { format } from 'date-fns';
-import { format12HourTime as formatTime12h, isShiftCurrentlyActive, isDoctorWorkingOnDate, getClinicTimeParts, to24HourTime } from '@/lib/utils/time';
+import { format12HourTime as formatTime12h, getActiveShiftDate, isShiftCurrentlyActive, isDoctorWorkingOnDate, getClinicTimeParts, to24HourTime } from '@/lib/utils/time';
 
 interface LiveDoctorQueueCard {
   doctorId: string;
@@ -460,7 +460,10 @@ function LiveQueueDisplayInternal() {
                         </SelectTrigger>
                         <SelectContent>
                           {doctors.map((doc) => {
-                            const isWorking = isDoctorWorkingOnDate(doc.workingDays, selectedDate);
+                            const scheduleDate = isViewingToday
+                              ? getActiveShiftDate(doc.startTime || doc.start_time, doc.endTime || doc.end_time, doc.workingDays || doc.working_days, currentTime)
+                              : dateStr;
+                            const isWorking = isDoctorWorkingOnDate(doc.workingDays || doc.working_days, new Date(`${scheduleDate}T12:00:00Z`));
                             return (
                               <SelectItem key={doc.id} value={doc.id} disabled={!isWorking}>
                                 {doc.name} — {doc.specialization} {!isWorking ? '(Off on this day)' : ''}
@@ -546,7 +549,10 @@ function LiveQueueDisplayInternal() {
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
           {doctorQueues.map((queue, index) => {
             const isPaused = pausedDoctors.has(queue.doctorId);
-            const isWorkingOnSelectedDate = isDoctorWorkingOnDate(queue.workingDays, selectedDate);
+            const scheduleDate = isViewingToday
+              ? getActiveShiftDate(queue.startTime, queue.endTime, queue.workingDays, currentTime)
+              : dateStr;
+            const isWorkingOnSelectedDate = isDoctorWorkingOnDate(queue.workingDays, new Date(`${scheduleDate}T12:00:00Z`));
             const isShiftActive = isViewingToday && isWorkingOnSelectedDate && isShiftCurrentlyActive(queue.startTime, queue.endTime);
             const isBeforeShiftToday = isViewingToday && isWorkingOnSelectedDate && (() => {
               if (!queue.startTime) return false;
@@ -556,7 +562,11 @@ function LiveQueueDisplayInternal() {
               const currentTotal = currentHours * 60 + currentMinutes;
               const [startH, startM] = parsedStart.split(':').map(Number);
               const startTotal = startH * 60 + (startM || 0);
-              return currentTotal < startTotal;
+              const parsedEnd = to24HourTime(queue.endTime);
+              const [endH, endM] = (parsedEnd || '00:00').split(':').map(Number);
+              const endTotal = endH * 60 + (endM || 0);
+              const isOvernight = startTotal > endTotal;
+              return currentTotal < startTotal && (!isOvernight || currentTotal > endTotal);
             })();
             return (
             <motion.div

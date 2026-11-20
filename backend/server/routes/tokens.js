@@ -3,7 +3,7 @@ import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { executeMonitoredRpc, captureRouteError } from '../observability.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
-import { format12HourTime, toIsoTimestamp, getLocalDate, getLocalTimeParts, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime, DEFAULT_CLINIC_TIMEZONE } from '../utils/time.js';
+import { format12HourTime, toIsoTimestamp, getLocalDate, getLocalTimeParts, getActiveShiftDate, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime, DEFAULT_CLINIC_TIMEZONE } from '../utils/time.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 
 export const tokensRouter = express.Router();
@@ -31,11 +31,11 @@ const isValidUUID = (str) => {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str.trim());
 };
 
-const validateBookingDate = (targetDate, doctorWorkingDays, clinicWorkingDays = [], maxAdvanceDays = 15, timeZone) => {
+const validateBookingDate = (targetDate, doctorWorkingDays, clinicWorkingDays = [], maxAdvanceDays = 15, timeZone, activeShiftDate) => {
   if (!targetDate || typeof targetDate !== 'string') return 'Invalid date format.';
 
   const todayStr = getLocalDate(timeZone);
-  if (targetDate < todayStr) {
+  if (targetDate < todayStr && targetDate !== activeShiftDate) {
     return 'Cannot book appointments in the past.';
   }
 
@@ -198,11 +198,13 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
     }
 
     const today = getLocalDate();
-    const targetDate = appointmentDate || today;
+    const activeShiftDate = getActiveShiftDate(doctor.start_time, doctor.end_time, doctor.working_days);
+    const requestedDate = appointmentDate || today;
+    const targetDate = requestedDate === today ? activeShiftDate : requestedDate;
 
     const clinicWorkingDays = doctor.clinics?.working_days || [];
     const advanceBookingLimit = doctor.clinics?.advance_booking_days ?? 15;
-    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays, advanceBookingLimit);
+    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays, advanceBookingLimit, undefined, activeShiftDate);
     if (dateValidationError) {
       return res.status(400).json({ success: false, error: dateValidationError });
     }
@@ -226,7 +228,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
     }
 
     // Availability & Queue Pause Check for same-day walk-in tokens
-    if (targetDate === today) {
+    if (targetDate === activeShiftDate) {
       if (doctor.is_available === false) {
         return res.status(400).json({
           success: false,
@@ -251,7 +253,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
       }
     }
 
-    const isFuture = targetDate !== today;
+    const isFuture = targetDate > today;
 
     const { count: waitingAheadCount } = await queryClient
       .from('tokens')
@@ -275,7 +277,8 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
     // 2. The doctor's shift is currently active (start_time <= now <= end_time)
     // 3. The doctor is marked available and not serving another active patient
     // 4. There are no other patients waiting ahead
-    const isShiftActive = isDoctorWorkingOnDate(doctor.working_days) && isShiftCurrentlyActive(doctor.start_time, doctor.end_time);
+    const shiftDate = new Date(`${targetDate}T12:00:00Z`);
+    const isShiftActive = isDoctorWorkingOnDate(doctor.working_days, shiftDate) && isShiftCurrentlyActive(doctor.start_time, doctor.end_time);
     const shouldAutoServe = !isFuture && isShiftActive && doctor.is_available !== false && !activeInProgressToken && (waitingAheadCount || 0) === 0;
     const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
 
@@ -471,11 +474,13 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
     const { data: patientProfile } = await queryClient.from('profiles').select('name, phone, email').eq('id', targetUserId).single();
 
     const today = getLocalDate();
-    const targetDate = appointmentDate || today;
+    const activeShiftDate = getActiveShiftDate(doctor.start_time, doctor.end_time, doctor.working_days);
+    const requestedDate = appointmentDate || today;
+    const targetDate = requestedDate === today ? activeShiftDate : requestedDate;
 
     const clinicWorkingDays = doctor.clinics?.working_days || [];
     const advanceBookingLimit = doctor.clinics?.advance_booking_days ?? 15;
-    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays, advanceBookingLimit);
+    const dateValidationError = validateBookingDate(targetDate, doctor.working_days, clinicWorkingDays, advanceBookingLimit, undefined, activeShiftDate);
     if (dateValidationError) {
       return res.status(400).json({ success: false, error: dateValidationError, errorCode: 'DATE_OUT_OF_RANGE' });
     }
@@ -498,7 +503,7 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
       });
     }
 
-    if (targetDate === today && doctor.end_time) {
+    if (targetDate === activeShiftDate && doctor.end_time) {
       const { currentHours, currentMinutes } = getLocalTimeParts();
       const [endHours, endMinutes] = doctor.end_time.split(':').map(Number);
       
@@ -541,7 +546,7 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
     if (queue && (queue.is_paused || queue.is_active === false)) {
       return res.status(400).json({
         success: false,
-        error: targetDate === today
+        error: targetDate === activeShiftDate
           ? `Dr. ${doctor.name}'s queue is currently paused. Live queue booking will resume shortly.`
           : `Dr. ${doctor.name}'s queue for this date is currently paused or closed.`,
         errorCode: 'QUEUE_PAUSED',

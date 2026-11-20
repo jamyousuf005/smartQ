@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
 import { setCache } from '@/lib/cache-helper';
-import { getClinicDate } from '@/lib/utils/time';
+import { getActiveShiftDate, getClinicDate } from '@/lib/utils/time';
 
 /**
  * @swagger
@@ -81,6 +81,30 @@ export async function GET(request: Request) {
     }
 
     const queryClient = createAdminClient();
+    const isCurrentDate = dateStr === getClinicDate();
+
+    // During an active overnight shift, its queue remains attached to yesterday's shift date.
+    let queryDates = [dateStr];
+    let activeOvernightDoctorIds = new Set<string>();
+    if (isCurrentDate) {
+      const today = getClinicDate();
+      const [year, month, day] = today.split('-').map(Number);
+      const previousDate = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+      const { data: clinicDoctors } = await queryClient
+        .from('doctors')
+        .select('id, start_time, end_time, working_days')
+        .eq('clinic_id', profile.clinic_id);
+      activeOvernightDoctorIds = new Set<string>(
+        (clinicDoctors || [])
+          .filter(doctor => getActiveShiftDate(doctor.start_time, doctor.end_time, doctor.working_days) === previousDate)
+          .map(doctor => doctor.id)
+      );
+      if (doctorId) {
+        if (activeOvernightDoctorIds.has(doctorId)) queryDates.push(previousDate);
+      } else if (activeOvernightDoctorIds.size > 0) {
+        queryDates.push(previousDate);
+      }
+    }
 
     // Verify doctor belongs to admin's clinic before reading or using doctor-scoped data
     if (doctorId) {
@@ -103,7 +127,7 @@ export async function GET(request: Request) {
       ? `tokens:clinic:${profile.clinic_id}:doctor:${doctorId}:${dateStr}`
       : `tokens:clinic:${profile.clinic_id}:${dateStr}`;
 
-    if (redis) {
+    if (redis && !isCurrentDate) {
       try {
         const cachedTokens = await redis.get(cacheKey);
         if (cachedTokens) {
@@ -117,13 +141,10 @@ export async function GET(request: Request) {
       }
     }
 
-    const startOfDay = `${dateStr}T00:00:00.000Z`;
-    const endOfDay = `${dateStr}T23:59:59.999Z`;
-
     let query = queryClient
       .from('tokens')
       .select('*, profiles(name, phone, email), doctors(name, specialization, image)')
-      .eq('appointment_date', dateStr)
+      .in('appointment_date', queryDates)
       .order('token_number', { ascending: true });
 
     // Always enforce clinic tenant isolation: query must filter by the admin's clinic_id
@@ -131,6 +152,8 @@ export async function GET(request: Request) {
 
     if (doctorId) {
       query = query.eq('doctor_id', doctorId);
+    } else if (queryDates.length > 1) {
+      query = query.or(`appointment_date.eq.${dateStr},and(appointment_date.eq.${queryDates[1]},doctor_id.in.(${[...activeOvernightDoctorIds].join(',')}))`);
     }
 
     if (status) {
@@ -168,6 +191,7 @@ export async function GET(request: Request) {
         estimatedTime: t.estimated_time,
         notes: t.notes || '',
         createdAt: t.created_at,
+        appointmentDate: t.appointment_date,
       };
     });
 
@@ -176,7 +200,7 @@ export async function GET(request: Request) {
       data: formattedTokens,
     };
 
-    if (redis) {
+    if (redis && !isCurrentDate) {
       await setCache(cacheKey, responseData, 300); // 5 minutes TTL
     }
 
