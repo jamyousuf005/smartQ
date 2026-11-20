@@ -25,11 +25,9 @@ const nextConfig: NextConfig = {
     ],
   },
   async rewrites() {
-    const apiBaseUrl = process.env.EXTERNAL_BACKEND_URL || (
-      process.env.NODE_ENV === 'production'
-        ? 'https://smart-q-drqx-seven.vercel.app'
-        : 'http://localhost:8001'
-    );
+    const apiBaseUrl = process.env.NODE_ENV === 'production'
+      ? 'https://smart-q-drqx-seven.vercel.app'
+      : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001');
 
     return [
       {

@@ -281,7 +281,8 @@ process.on('unhandledRejection', (reason, promise) => {
   }
 });
 
-// Vercel serverless function expects the express app, standalone servers listen on server
+// Socket.IO is attached to this HTTP server, so export it for Vercel's WebSocket handler.
+// For local development, start the same server directly.
 if (!process.env.VERCEL) {
   server.listen(PORT, () => {
     console.log(`🚀 ClinicQ WebSocket & API Server running on port ${PORT}`);
@@ -289,4 +290,4 @@ if (!process.env.VERCEL) {
 }
 
 export { app, server };
-export default app;
+export default server;
