@@ -275,7 +275,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
             .select('id, estimated_time')
             .eq('doctor_id', doctorId)
             .in('status', ['waiting', 'in_progress'])
-            .eq('appointment_date', today);
+            .eq('appointment_date', queueDate);
 
           if (activeTokens && activeTokens.length > 0) {
             for (const token of activeTokens) {
@@ -307,7 +307,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
           .select('id')
           .eq('doctor_id', doctorId)
           .eq('status', 'waiting')
-          .eq('appointment_date', today)
+          .eq('appointment_date', queueDate)
           .order('token_number', { ascending: true })
           .limit(1)
           .single();
@@ -373,7 +373,7 @@ queueRouter.patch('/control', requireAuth, requireAdmin, async (req, res) => {
           .select('*, profiles(name, phone)')
           .eq('doctor_id', doctorId)
           .eq('status', 'waiting')
-          .eq('appointment_date', today)
+          .eq('appointment_date', queueDate)
           .order('token_number', { ascending: true })
           .limit(1)
           .single();

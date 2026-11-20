@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
 import { setCache } from '@/lib/cache-helper';
-import { getClinicDate } from '@/lib/utils/time';
+import { getActiveShiftDate, getClinicDate } from '@/lib/utils/time';
 
 /**
  * @swagger
@@ -85,9 +85,10 @@ export async function GET(request: Request) {
 
     const today = getClinicDate();
     const targetDate = urlDate || today;
+    const isCurrentDate = targetDate === today;
     const cacheKey = `stats:clinic:${targetClinicId}:${targetDate}`;
 
-    if (redis) {
+    if (redis && !isCurrentDate) {
       try {
         const cachedData = await redis.get(cacheKey);
         if (cachedData) {
@@ -114,13 +115,17 @@ export async function GET(request: Request) {
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
     const startOfNinetyDays = ninetyDaysAgo.toISOString().split('T')[0] + 'T00:00:00.000Z';
 
+    const [year, month, day] = today.split('-').map(Number);
+    const previousDate = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+    const queueDates = isCurrentDate ? [targetDate, previousDate] : [targetDate];
+
     const [clinicRes, doctorsRes, dailyTokensRes, monthlyTokenRes, revenueTokensRes, queuesRes] = await Promise.all([
       queryClient.from('clinics').select('id, clinic_name').eq('id', targetClinicId).single(),
       queryClient.from('doctors').select('*').eq('clinic_id', targetClinicId),
       queryClient.from('tokens').select('id, status').eq('clinic_id', targetClinicId).eq('appointment_date', targetDate),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfMonth),
       queryClient.from('tokens').select('created_at, doctors(consultation_fee)').eq('clinic_id', targetClinicId).eq('status', 'completed').gte('created_at', startOfNinetyDays),
-      queryClient.from('queues').select('*').eq('clinic_id', targetClinicId).eq('date', targetDate),
+      queryClient.from('queues').select('*').eq('clinic_id', targetClinicId).in('date', queueDates),
     ]);
 
     if (clinicRes.error || !clinicRes.data) {
@@ -133,6 +138,14 @@ export async function GET(request: Request) {
     const clinic = clinicRes.data;
     const doctorList = doctorsRes.data || [];
     const totalActiveDoctors = doctorList.length;
+    const queueRows = queuesRes.data || [];
+    const effectiveQueues = doctorList.flatMap((doctor: any) => {
+      const shiftDate = isCurrentDate
+        ? getActiveShiftDate(doctor.start_time, doctor.end_time, doctor.working_days)
+        : targetDate;
+      const queue = queueRows.find((row: any) => row.doctor_id === doctor.id && row.date === shiftDate);
+      return queue ? [queue] : [];
+    });
 
     const dailyTokens = dailyTokensRes.data || [];
     const dailyTokenCount = dailyTokens.length;
@@ -206,11 +219,11 @@ export async function GET(request: Request) {
       revenueTrend,
       avgWaitingTimeMinutes,
       doctorStats,
-      queues: queuesRes.data || [],
+      queues: effectiveQueues,
     };
 
     // Try to cache in background
-    if (redis) {
+    if (redis && !isCurrentDate) {
       await setCache(cacheKey, { data: responseData }, 300);
     }
 

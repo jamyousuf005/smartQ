@@ -3,7 +3,7 @@ import { createAdminClient, requireAuth } from '../supabase.js';
 import redisClient from '../redisClient.js';
 import { executeMonitoredRpc, captureRouteError } from '../observability.js';
 import { walkInSchema, patientBookingSchema } from '../schemas.js';
-import { format12HourTime, toIsoTimestamp, getLocalDate, getLocalTimeParts, getActiveShiftDate, isDoctorWorkingOnDate, isShiftCurrentlyActive, computeScheduledSlotTime, DEFAULT_CLINIC_TIMEZONE } from '../utils/time.js';
+import { format12HourTime, toIsoTimestamp, getLocalDate, getLocalTimeParts, getActiveShiftDate, computeScheduledSlotTime, DEFAULT_CLINIC_TIMEZONE } from '../utils/time.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 
 export const tokensRouter = express.Router();
@@ -83,11 +83,11 @@ const bookTokenAtomically = async (queryClient, payload) => {
     p_patient_id: payload.patientId ?? null,
     p_walk_in_patient_name: payload.walkInPatientName ?? null,
     p_walk_in_patient_phone: payload.walkInPatientPhone ?? null,
-    p_status: payload.status,
+    p_status: 'waiting',
     p_estimated_time: payload.estimatedTime ?? null,
     p_notes: payload.notes ?? null,
     p_appointment_date: payload.appointmentDate,
-    p_set_queue_current: payload.setQueueCurrent ?? false,
+    p_set_queue_current: false,
   });
 
   if (error) {
@@ -239,12 +239,12 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
 
       const { data: queue } = await queryClient
         .from('queues')
-        .select('is_paused, is_active')
+        .select('is_paused')
         .eq('doctor_id', doctorId)
-        .eq('date', today)
+        .eq('date', targetDate)
         .maybeSingle();
 
-      if (queue && (queue.is_paused || queue.is_active === false)) {
+      if (queue?.is_paused) {
         return res.status(400).json({
           success: false,
           error: `Dr. ${doctor.name}'s queue is currently paused. Walk-in tokens cannot be issued right now.`,
@@ -261,26 +261,6 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
       .eq('doctor_id', doctorId)
       .eq('status', 'waiting')
       .eq('appointment_date', targetDate);
-
-    // Check if doctor is already serving an active in-progress patient today
-    const { data: activeInProgressToken } = await queryClient
-      .from('tokens')
-      .select('id')
-      .eq('doctor_id', doctorId)
-      .eq('status', 'in_progress')
-      .eq('appointment_date', targetDate)
-      .limit(1)
-      .maybeSingle();
-
-    // Walk-ins automatically start serving immediately only if:
-    // 1. It is today and within the doctor's scheduled working day
-    // 2. The doctor's shift is currently active (start_time <= now <= end_time)
-    // 3. The doctor is marked available and not serving another active patient
-    // 4. There are no other patients waiting ahead
-    const shiftDate = new Date(`${targetDate}T12:00:00Z`);
-    const isShiftActive = isDoctorWorkingOnDate(doctor.working_days, shiftDate) && isShiftCurrentlyActive(doctor.start_time, doctor.end_time);
-    const shouldAutoServe = !isFuture && isShiftActive && doctor.is_available !== false && !activeInProgressToken && (waitingAheadCount || 0) === 0;
-    const initialStatus = shouldAutoServe ? 'in_progress' : 'waiting';
 
     const avgDurationMins = doctor.avg_service_duration || 15;
     const tokensAhead = isFuture ? null : (waitingAheadCount || 0);
@@ -316,11 +296,9 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
         patientId: null,
         walkInPatientName: patientName,
         walkInPatientPhone: patientPhone || '',
-        status: initialStatus,
         estimatedTime,
         notes: notes || 'Walk-in Patient',
         appointmentDate: targetDate,
-        setQueueCurrent: shouldAutoServe,
       });
     } catch (err) {
       if (err?.errorCode === 'TOKEN_CAP_REACHED') {
@@ -377,15 +355,15 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
       doctorId,
       clinicId,
       tokenNumber: token.token_number,
-      currentTokenNumber: shouldAutoServe ? token.token_number : null,
-      activeTokenId: shouldAutoServe ? token.id : null,
+      currentTokenNumber: null,
+      activeTokenId: null,
       token: publicTokenPayload,
-      actionExecuted: shouldAutoServe ? 'auto-start-serving' : 'token-created',
+      actionExecuted: 'token-created',
     };
 
     const privateQueueUpdatePayload = {
       ...publicQueueUpdatePayload,
-      currentTokenPatientName: shouldAutoServe ? token.walk_in_patient_name : null,
+      currentTokenPatientName: null,
     };
 
     io.to(`doctor:${doctorId}`).emit('token:created', {
@@ -411,12 +389,6 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
     io.to(`doctor:${doctorId}`).emit('queue:updated', publicQueueUpdatePayload);
     io.to(`clinic:${clinicId}`).emit('queue:updated', publicQueueUpdatePayload);
     io.to(`token:${token.id}`).emit('queue:updated', privateQueueUpdatePayload);
-
-    if (shouldAutoServe) {
-      io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', publicQueueUpdatePayload);
-      io.to(`clinic:${clinicId}`).emit('TOKEN_CALLED', publicQueueUpdatePayload);
-      io.to(`token:${token.id}`).emit('TOKEN_CALLED', privateQueueUpdatePayload);
-    }
 
     io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId });
     io.to(`clinic:${clinicId}`).emit('ETA_UPDATED', { doctorId, clinicId });
@@ -538,12 +510,12 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
 
     const { data: queue } = await queryClient
       .from('queues')
-      .select('is_paused, is_active')
+      .select('is_paused')
       .eq('doctor_id', doctorId)
       .eq('date', targetDate)
       .maybeSingle();
 
-    if (queue && (queue.is_paused || queue.is_active === false)) {
+    if (queue?.is_paused) {
       return res.status(400).json({
         success: false,
         error: targetDate === activeShiftDate
@@ -600,9 +572,6 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
       });
     }
 
-    const initialStatus = 'waiting';
-    const shouldAutoServe = false;
-
     const { count: waitingAheadCount } = await queryClient
       .from('tokens')
       .select('id', { count: 'exact', head: true })
@@ -647,11 +616,9 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
         clinicId: actualClinicId,
         doctorId,
         patientId: targetUserId,
-        status: initialStatus,
         estimatedTime,
         notes: notes || null,
         appointmentDate: targetDate,
-        setQueueCurrent: shouldAutoServe,
       });
     } catch (err) {
       if (err?.errorCode === 'TOKEN_CAP_REACHED') {
@@ -710,15 +677,15 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
       doctorId,
       clinicId: actualClinicId,
       tokenNumber: token.token_number,
-      currentTokenNumber: shouldAutoServe ? token.token_number : null,
-      activeTokenId: shouldAutoServe ? token.id : null,
+      currentTokenNumber: null,
+      activeTokenId: null,
       token: publicTokenPayload,
-      actionExecuted: shouldAutoServe ? 'auto-start-serving' : 'token-created',
+      actionExecuted: 'token-created',
     };
 
     const privateQueueUpdatePayload = {
       ...publicQueueUpdatePayload,
-      currentTokenPatientName: shouldAutoServe ? patientProfile?.name || 'Patient' : null,
+      currentTokenPatientName: null,
     };
 
     io.to(`doctor:${doctorId}`).emit('token:created', {
@@ -744,12 +711,6 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
     io.to(`doctor:${doctorId}`).emit('queue:updated', publicQueueUpdatePayload);
     io.to(`clinic:${actualClinicId}`).emit('queue:updated', publicQueueUpdatePayload);
     io.to(`token:${token.id}`).emit('queue:updated', privateQueueUpdatePayload);
-
-    if (shouldAutoServe) {
-      io.to(`doctor:${doctorId}`).emit('TOKEN_CALLED', publicQueueUpdatePayload);
-      io.to(`clinic:${actualClinicId}`).emit('TOKEN_CALLED', publicQueueUpdatePayload);
-      io.to(`token:${token.id}`).emit('TOKEN_CALLED', privateQueueUpdatePayload);
-    }
 
     io.to(`doctor:${doctorId}`).emit('ETA_UPDATED', { doctorId, clinicId: actualClinicId });
     io.to(`clinic:${actualClinicId}`).emit('ETA_UPDATED', { doctorId, clinicId: actualClinicId });

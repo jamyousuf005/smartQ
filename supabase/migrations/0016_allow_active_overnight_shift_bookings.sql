@@ -154,15 +154,49 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'DOCTOR_OR_CLINIC_ON_LEAVE';
   END IF;
 
-  -- 5. Enforce queue paused / closed state
+  -- 5. Respect explicit pauses; reopen a stale closed row only during its active shift.
   IF EXISTS (
     SELECT 1
     FROM queues
     WHERE doctor_id = p_doctor_id
       AND date = p_appointment_date
-      AND (is_paused = TRUE OR is_active = FALSE)
+      AND is_paused = TRUE
   ) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'QUEUE_PAUSED';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM queues
+    WHERE doctor_id = p_doctor_id
+      AND date = p_appointment_date
+      AND is_active = FALSE
+  ) THEN
+    IF v_start_time IS NOT NULL AND v_end_time IS NOT NULL AND (
+      (
+        p_appointment_date = v_clinic_today
+        AND v_start_time::TIME <= v_end_time::TIME
+        AND (CURRENT_TIMESTAMP AT TIME ZONE v_clinic_tz)::TIME BETWEEN v_start_time::TIME AND v_end_time::TIME
+      )
+      OR (
+        p_appointment_date = v_clinic_today
+        AND v_start_time::TIME > v_end_time::TIME
+        AND (CURRENT_TIMESTAMP AT TIME ZONE v_clinic_tz)::TIME >= v_start_time::TIME
+      )
+      OR (
+        p_appointment_date = v_clinic_today - 1
+        AND v_start_time::TIME > v_end_time::TIME
+        AND (CURRENT_TIMESTAMP AT TIME ZONE v_clinic_tz)::TIME <= v_end_time::TIME
+      )
+    ) THEN
+      UPDATE queues
+      SET is_active = TRUE, updated_at = NOW()
+      WHERE doctor_id = p_doctor_id
+        AND date = p_appointment_date
+        AND is_paused = FALSE;
+    ELSE
+      RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'QUEUE_PAUSED';
+    END IF;
   END IF;
 
   -- 6. Prevent duplicate active bookings for same patient/doctor/date
