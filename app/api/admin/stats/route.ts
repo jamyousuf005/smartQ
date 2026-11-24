@@ -3,6 +3,8 @@ import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
 import { setCache } from '@/lib/cache-helper';
 import { getActiveShiftDate, getClinicDate, getClinicTimeParts } from '@/lib/utils/time';
+import { readAll } from '@/lib/supabase/read-all';
+import { paymentStats } from '@/lib/payment-stats';
 
 /**
  * @swagger
@@ -106,8 +108,6 @@ export async function GET(request: Request) {
       }
     }
 
-    const startOfDay = `${today}T00:00:00.000Z`;
-
     const monthStr = today.substring(0, 7); // YYYY-MM
     const startOfMonth = `${monthStr}-01T00:00:00.000Z`;
 
@@ -117,19 +117,22 @@ export async function GET(request: Request) {
     const flowStart = new Date(`${targetDate}T00:00:00.000Z`);
     flowStart.setUTCDate(flowStart.getUTCDate() - 89);
     const flowStartDate = flowStart.toISOString().slice(0, 10);
+    const paymentStart = `${flowStartDate}T00:00:00+05:00`;
 
     const [year, month, day] = today.split('-').map(Number);
     const previousDate = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
     const queueDates = isCurrentDate ? [targetDate, previousDate] : [targetDate];
 
-    const [clinicRes, doctorsRes, dailyTokensRes, monthlyTokenRes, revenueTokensRes, queuesRes, flowTokensRes] = await Promise.all([
+    const [clinicRes, doctorsRes, dailyTokensRes, monthlyTokenRes, revenueTokensRes, queuesRes, flowTokensRes, paymentsRes] = await Promise.all([
       queryClient.from('clinics').select('id, clinic_name').eq('id', targetClinicId).single(),
       queryClient.from('doctors').select('*').eq('clinic_id', targetClinicId),
-      queryClient.from('tokens').select('id, status, doctor_id, appointment_date, created_at, estimated_time, patient_id').eq('clinic_id', targetClinicId).eq('appointment_date', targetDate),
+      readAll(queryClient.from('tokens').select('id, status, doctor_id, appointment_date, created_at, estimated_time, patient_id').eq('clinic_id', targetClinicId).eq('appointment_date', targetDate).order('id')),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfMonth),
-      queryClient.from('tokens').select('created_at, status, doctor_id, patient_id, doctors(consultation_fee)').eq('clinic_id', targetClinicId).gte('created_at', startOfNinetyDays),
+      readAll(queryClient.from('tokens').select('created_at, status, doctor_id, patient_id, doctors(consultation_fee)').eq('clinic_id', targetClinicId).gte('created_at', startOfNinetyDays).order('id')),
       queryClient.from('queues').select('*').eq('clinic_id', targetClinicId).in('date', queueDates),
-      queryClient.from('tokens').select('appointment_date, created_at, estimated_time, patient_id').eq('clinic_id', targetClinicId).gte('appointment_date', flowStartDate).lte('appointment_date', targetDate),
+      readAll(queryClient.from('tokens').select('appointment_date, created_at, estimated_time, patient_id').eq('clinic_id', targetClinicId).gte('appointment_date', flowStartDate).lte('appointment_date', targetDate).order('id')),
+      readAll(queryClient.from('payments').select('amount_pkr,provider,status,resolution,paid_at,resolved_at,doctor_id')
+        .eq('clinic_id', targetClinicId).or(`paid_at.gte.${paymentStart},resolved_at.gte.${paymentStart}`).order('id')),
     ]);
 
     if (clinicRes.error || !clinicRes.data) {
@@ -234,6 +237,9 @@ export async function GET(request: Request) {
     const analyticsTrend = Array.from(dailyAnalyticsMap, ([date, values]) => ({ date, ...values }))
       .sort((a, b) => a.date.localeCompare(b.date));
 
+    // Ledger revenue is additive; retain all existing statistics fields.
+    const ledger = paymentStats(paymentsRes.data, targetDate, today);
+
     const doctorStats = doctorList.map((doc) => ({
       doctorId: doc.id,
       doctorName: doc.name,
@@ -258,6 +264,7 @@ export async function GET(request: Request) {
       patientsCancelledToday,
       totalMonthlyRevenue,
       revenueTrend,
+      paymentStats: ledger,
       analyticsTrend,
       doctorPerformance: Array.from(doctorPerformanceMap.values()),
       patientFlowByHour: Array.from(patientFlowMap.values()),

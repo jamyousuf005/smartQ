@@ -77,7 +77,7 @@ const validateBookingDate = (targetDate, doctorWorkingDays, clinicWorkingDays = 
 };
 
 const bookTokenAtomically = async (queryClient, payload) => {
-  const { data, error } = await executeMonitoredRpc(queryClient, 'book_token', {
+  const { data, error } = await executeMonitoredRpc(queryClient, payload.paidAtDesk ? 'payment_walk_in' : 'book_token', {
     p_clinic_id: payload.clinicId,
     p_doctor_id: payload.doctorId,
     p_patient_id: payload.patientId ?? null,
@@ -92,6 +92,9 @@ const bookTokenAtomically = async (queryClient, payload) => {
 
   if (error) {
     const message = error.message || '';
+    for (const code of ['PAYMENT_REQUIRED', 'SLOT_TAKEN', 'INVALID_FEE']) {
+      if (message.includes(code)) throw Object.assign(new Error(code.replaceAll('_', ' ').toLowerCase()), { errorCode: code });
+    }
     if (message.includes('DAILY_CAP_REACHED')) {
       const capError = new Error('Daily appointment limit reached.');
       capError.errorCode = 'TOKEN_CAP_REACHED';
@@ -164,7 +167,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
       });
     }
 
-    const { doctorId, patientName, patientPhone, notes, appointmentDate } = validation.data;
+    const { doctorId, patientName, patientPhone, notes, appointmentDate, paidAtDesk } = validation.data;
     const io = req.app.get('io');
     const user = req.user;
 
@@ -296,6 +299,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
         patientId: null,
         walkInPatientName: patientName,
         walkInPatientPhone: patientPhone || '',
+        paidAtDesk,
         estimatedTime,
         notes: notes || 'Walk-in Patient',
         appointmentDate: targetDate,
@@ -404,6 +408,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
 
     res.status(201).json({ success: true, message: `Walk-in Token #${token.token_number} issued successfully!`, data: responsePayload });
   } catch (err) {
+    if (['SLOT_TAKEN', 'INVALID_FEE'].includes(err?.errorCode)) return res.status(409).json({ success: false, error: err.message, errorCode: err.errorCode });
     captureRouteError(req, err, '/api/admin/tokens/walk-in');
     console.error('Walk-in Token Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to issue walk-in token' });
@@ -726,6 +731,7 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
 
     res.status(201).json({ success: true, message: `Token #${token.token_number} booked successfully!`, data: responsePayload });
   } catch (err) {
+    if (['PAYMENT_REQUIRED', 'SLOT_TAKEN'].includes(err?.errorCode)) return res.status(409).json({ success: false, error: err.message, errorCode: err.errorCode });
     captureRouteError(req, err, '/api/patient/tokens');
     console.error('Token Booking Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to book token' });
@@ -745,7 +751,7 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
     const queryClient = createAdminClient();
     let query = queryClient
       .from('tokens')
-      .select('*, profiles(name, phone, email), doctors(name, specialization, image, avg_service_duration), clinics(clinic_name, address, city)')
+      .select('*, profiles(name, phone, email), doctors(name, specialization, image, avg_service_duration), clinics(clinic_name, address, city), payments(status, provider)')
       .order('token_number', { ascending: true });
 
     // Security Check: Enforce data isolation
@@ -784,6 +790,7 @@ tokensRouter.get('/', requireAuth, async (req, res) => {
       return {
         id: t.id,
         tokenNumber: t.token_number,
+        payment: t.payments?.find(p => p.status === 'paid') || t.payments?.[0] || null,
         clinicId: t.clinic_id,
         clinicName: clinicObj?.clinic_name || '',
         clinicCity: clinicObj?.city || '',
@@ -819,7 +826,7 @@ tokensRouter.get('/:id', requireAuth, async (req, res) => {
 
     const { data: token, error: tokenErr } = await queryClient
       .from('tokens')
-      .select('*, doctors(name, specialization, avg_service_duration, image), clinics(clinic_name, address, city, phone)')
+      .select('*, doctors(name, specialization, avg_service_duration, image), clinics(clinic_name, address, city, phone), payments(status, provider)')
       .eq('id', tokenId)
       .single();
 
@@ -871,6 +878,7 @@ tokensRouter.get('/:id', requireAuth, async (req, res) => {
       data: {
         id: token.id,
         tokenNumber: token.token_number,
+        payment: token.payments?.find(p => p.status === 'paid') || token.payments?.[0] || null,
         status: token.status,
         clinic: {
           id: token.clinic_id,

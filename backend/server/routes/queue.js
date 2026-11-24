@@ -619,7 +619,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
     // Fetch all tokens for this doctor on target date
     const { data: tokens } = await queryClient
       .from('tokens')
-      .select('id, token_number, patient_id, walk_in_patient_name, walk_in_patient_phone, status, estimated_time, created_at, profiles(name)')
+      .select('id, token_number, patient_id, walk_in_patient_name, walk_in_patient_phone, status, estimated_time, created_at, profiles(name), payments(status, provider)')
       .eq('doctor_id', doctorId)
       .eq('appointment_date', targetDate)
       .order('token_number', { ascending: true });
@@ -665,6 +665,7 @@ queueRouter.get('/live/:doctorId', optionalAuth, async (req, res) => {
       return {
         id: t.id,
         tokenNumber: t.token_number,
+        payment: t.payments?.find(p => p.status === 'paid') || t.payments?.[0] || null,
         patientName: displayName,
         status: t.status,
         estimatedTime: estimatedTime,

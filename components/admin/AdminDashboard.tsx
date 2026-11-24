@@ -13,18 +13,20 @@ import {
   LogOut,
   Menu,
   X,
+  Bell,
 } from 'lucide-react';
 import { DashboardOverview } from './DashboardOverview';
 import { DoctorManagement } from './DoctorManagement';
 import { ClinicSettings } from './ClinicSettings';
 import { LiveQueueDisplay } from './LiveQueueDisplay';
+import { PaymentAlerts } from './PaymentAlerts';
 
 interface AdminDashboardProps {
   onLogout: () => void;
   clinicData: any;
 }
 
-type TabType = 'dashboard' | 'doctors' | 'queue' | 'live-display' | 'settings';
+type TabType = 'dashboard' | 'doctors' | 'queue' | 'live-display' | 'settings' | 'alerts';
 
 export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<TabType>('dashboard');
@@ -38,7 +40,7 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
     });
 
     // Read active tab from URL hash (e.g. #doctors) or localStorage on page load
-    const validTabs: TabType[] = ['dashboard', 'live-display', 'doctors', 'queue', 'settings'];
+    const validTabs: TabType[] = ['dashboard', 'live-display', 'doctors', 'queue', 'settings', 'alerts'];
     const hash = window.location.hash.replace('#', '') as TabType;
     const storedTab = localStorage.getItem('admin_active_tab') as TabType;
 
@@ -63,6 +65,7 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
     { id: 'doctors' as TabType, icon: UserCog, label: 'Doctors' },
     { id: 'queue' as TabType, icon: Calendar, label: 'Live Queue' },
     { id: 'settings' as TabType, icon: Settings, label: 'Settings' },
+    { id: 'alerts' as TabType, icon: Bell, label: 'Payment alerts' },
   ];
 
   return (
@@ -142,12 +145,14 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               {!sidebarOpen && <Button variant="ghost" size="icon" aria-label="Expand sidebar" onClick={() => setSidebarOpen(true)} className="hover:bg-white rounded-xl transition-colors"><Menu className="w-5 h-5" /></Button>}
-              <div>
-                <h2 className="text-xl font-semibold text-[#183b37]">
-                  {menuItems.find(m => m.id === activeTab)?.label}
-                </h2>
-                <p className="text-sm text-slate-500">Welcome back, Admin</p>
-              </div>
+              {activeTab !== 'queue' && (
+                <div>
+                  <h2 className="text-xl font-semibold text-[#183b37]">
+                    {menuItems.find(m => m.id === activeTab)?.label}
+                  </h2>
+                  <p className="text-sm text-slate-500">Welcome back, Admin</p>
+                </div>
+              )}
             </div>
             
           </div>
@@ -155,6 +160,7 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
 
         {/* Content Area */}
         <main className="px-4 pb-6 pt-3 sm:px-6">
+          <PaymentAlerts clinicId={clinicData?.id} open={activeTab === 'alerts'} onOpen={() => handleTabChange('alerts')} />
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -163,7 +169,7 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
               exit={{ opacity: 0, y: -20 }}
               transition={{ duration: 0.2 }}
             >
-              {activeTab === 'dashboard' && <DashboardOverview />}
+              {activeTab === 'dashboard' && <DashboardOverview clinicId={clinicData?.id} />}
               {activeTab === 'doctors' && <DoctorManagement />}
               {activeTab === 'queue' && <LiveQueueDisplay />}
               {activeTab === 'settings' && <ClinicSettings clinicData={clinicData} />}

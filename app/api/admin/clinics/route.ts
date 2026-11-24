@@ -207,6 +207,7 @@ export async function GET() {
         bufferTime: clinic.appointment_buffer_minutes ?? 5,
         gracePeriod: clinic.no_show_grace_period_minutes ?? 10,
         notificationSettings: clinic.notification_settings ?? {},
+        onlinePaymentRequired: clinic.online_payment_required ?? false,
         workingDays: clinic.working_days || [],
         specialties: clinic.specialties || [],
         facilities: clinic.facilities || [],
@@ -341,6 +342,10 @@ export async function PATCH(request: Request) {
     }
 
     const updatePayload: Record<string, any> = {};
+    if (body.onlinePaymentRequired !== undefined) {
+      if (typeof body.onlinePaymentRequired !== 'boolean') return NextResponse.json({ success: false, error: 'Invalid onlinePaymentRequired' }, { status: 400 });
+      updatePayload.online_payment_required = body.onlinePaymentRequired;
+    }
     if (body.clinicName !== undefined) updatePayload.clinic_name = body.clinicName;
     if (body.tagline !== undefined) updatePayload.tagline = body.tagline;
     if (body.description !== undefined) updatePayload.description = body.description;
@@ -427,6 +432,7 @@ export async function PATCH(request: Request) {
         bufferTime: updatedClinic.appointment_buffer_minutes ?? 5,
         gracePeriod: updatedClinic.no_show_grace_period_minutes ?? 10,
         notificationSettings: updatedClinic.notification_settings ?? {},
+        onlinePaymentRequired: updatedClinic.online_payment_required ?? false,
         workingDays: updatedClinic.working_days,
         specialties: updatedClinic.specialties,
         facilities: updatedClinic.facilities,

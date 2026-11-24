@@ -71,6 +71,7 @@ function LiveQueueDisplayInternal() {
   const [walkInAge, setWalkInAge] = useState('');
   const [isAddingWalkIn, setIsAddingWalkIn] = useState(false);
   const [walkInDoctor, setWalkInDoctor] = useState<string>('');
+  const [paidAtDesk, setPaidAtDesk] = useState(false);
 
   // Update clock every second
   useEffect(() => {
@@ -116,7 +117,7 @@ function LiveQueueDisplayInternal() {
         setLiveTokens(tokensJson.data);
       }
     } catch (err) {
-      console.error('Error fetching live queue display data:', err);
+      console.warn('Error fetching live queue display data:', err);
     } finally {
       setLoading(false);
     }
@@ -181,6 +182,7 @@ function LiveQueueDisplayInternal() {
         body: JSON.stringify({
           doctorId: walkInDoctor,
           patientName: walkInName,
+          paidAtDesk,
           patientAge: walkInAge ? parseInt(walkInAge) : null,
           patientPhone: '',
           appointmentDate: dateStr
@@ -190,6 +192,7 @@ function LiveQueueDisplayInternal() {
       const json = await res.json();
       if (json.success) {
         toast.success(`Walk-in token #${json.data.tokenNumber} added for ${walkInName}`);
+        setPaidAtDesk(false);
         setIsWalkInModalOpen(false);
         setWalkInName('');
         setWalkInAge('');
@@ -391,47 +394,74 @@ function LiveQueueDisplayInternal() {
   });
 
   const clinicName = stats?.clinicName || 'Your Registered Clinic';
+  const greeting = (() => {
+    const h = currentTime.getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  })();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 -mt-2">
       {/* Header */}
-      <div className="bg-gradient-to-r from-teal-500 to-blue-600 rounded-3xl p-6 text-white shadow-lg">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold mb-1">{clinicName} — Live Queue Display</h1>
-            <p className="text-white/80 text-sm">Real-time doctor queue monitoring and management</p>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#183b37]">{greeting}, Reception Desk</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            {format(selectedDate, 'EEEE, MMM d, yyyy')} · {clinicName} — the live floor, all doctors at a glance
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-full border-slate-200 bg-white text-slate-700 hover:bg-slate-50 h-9 px-3.5 text-xs font-medium"
+              >
+                <Calendar className="mr-1.5 h-3.5 w-3.5 text-[#0d9488]" />
+                {format(selectedDate, 'MMM d, yyyy')}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="end">
+              <CalendarComponent
+                mode="single"
+                selected={selectedDate}
+                onSelect={(date) => date && setSelectedDate(date)}
+                className="rounded-md border"
+              />
+            </PopoverContent>
+          </Popover>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => fetchLiveData()}
+            title={isConnected ? 'Live WebSocket Connected' : 'Refresh'}
+            className="rounded-full border-slate-200 bg-white text-slate-600 hover:bg-slate-50 h-9 px-3 text-xs"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </Button>
+
+          <div className="bg-[#0d9488] text-white rounded-full px-4 py-1.5 flex flex-col items-center justify-center leading-none h-9 shadow-sm">
+            <span className="text-xs font-mono font-semibold tracking-tight">{formatTime(currentTime)}</span>
+            <span className="text-[9px] uppercase tracking-widest text-teal-100 mt-0.5">
+              {isConnected ? 'LIVE' : 'SYNC'}
+            </span>
           </div>
-          <div className="flex items-center justify-between md:justify-end gap-4 flex-wrap">
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button 
-                  variant="outline" 
-                  className="bg-white/10 hover:bg-white/20 border-white/20 text-white hover:text-white rounded-xl"
-                >
-                  <Calendar className="mr-2 h-4 w-4" />
-                  {format(selectedDate, "PPP")}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0" align="end">
-                <CalendarComponent
-                  mode="single"
-                  selected={selectedDate}
-                  onSelect={(date) => date && setSelectedDate(date)}
-                  className="rounded-md border"
-                />
-              </PopoverContent>
-            </Popover>
-            <Dialog open={isWalkInModalOpen} onOpenChange={setIsWalkInModalOpen}>
-              <DialogTrigger asChild>
-                <Button 
-                  disabled={isPastDate}
-                  title={isPastDate ? "Cannot issue tokens for past dates" : undefined}
-                  className="bg-white text-teal-700 hover:bg-slate-100 shadow-md gap-2 rounded-xl border-0 disabled:opacity-50"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  {isFutureDate ? 'Book Walk-in' : 'Add Walk-in'}
-                </Button>
-              </DialogTrigger>
+
+          <Dialog open={isWalkInModalOpen} onOpenChange={setIsWalkInModalOpen}>
+            <DialogTrigger asChild>
+              <Button
+                disabled={isPastDate}
+                title={isPastDate ? "Cannot issue tokens for past dates" : undefined}
+                className="bg-[#0d9488] hover:bg-[#0f766e] text-white shadow-sm gap-1.5 rounded-full h-9 px-4 text-xs font-semibold disabled:opacity-50"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {isFutureDate ? 'Book Walk-in' : 'Walk-in Token'}
+              </Button>
+            </DialogTrigger>
               <DialogContent className="sm:max-w-[425px]">
                 <form onSubmit={handleAddWalkIn}>
                   <DialogHeader>
@@ -507,6 +537,7 @@ function LiveQueueDisplayInternal() {
                     </div>
                   </div>
                   <DialogFooter>
+                    <label className="mr-auto flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-600" checked={paidAtDesk} onChange={(event) => setPaidAtDesk(event.target.checked)} />Paid at desk</label>
                     <Button type="button" variant="outline" onClick={() => setIsWalkInModalOpen(false)}>
                       Cancel
                     </Button>
@@ -521,34 +552,21 @@ function LiveQueueDisplayInternal() {
                 </form>
               </DialogContent>
             </Dialog>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => fetchLiveData()}
-              className="bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-              {isConnected ? '⚡ Live WebSocket' : 'Refresh'}
-            </Button>
-            <div className="text-right">
-              <div className="text-3xl font-mono tracking-tight">{formatTime(currentTime)}</div>
-            </div>
-          </div>
         </div>
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          {[1, 2].map((n) => (
-            <Card key={n} className="p-6 space-y-4">
-              <Skeleton className="w-12 h-12 rounded-2xl" />
-              <Skeleton className="h-36 w-full rounded-2xl" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5">
+          {[1, 2, 3].map((n) => (
+            <Card key={n} className="p-5 space-y-4 rounded-2xl border-slate-100">
+              <Skeleton className="w-12 h-12 rounded-full" />
+              <Skeleton className="h-28 w-full rounded-2xl" />
+              <Skeleton className="h-10 w-full rounded-full" />
             </Card>
           ))}
         </div>
       ) : doctorQueues.length === 0 ? (
-        <Card className="p-12 text-center">
+        <Card className="p-12 text-center rounded-2xl border-slate-100">
           <Stethoscope className="w-16 h-16 text-gray-300 mx-auto mb-4" />
           <h3 className="text-xl font-bold text-gray-900 mb-2">No Active Doctors on Roster</h3>
           <p className="text-sm text-gray-500 max-w-md mx-auto mb-6">
@@ -556,7 +574,7 @@ function LiveQueueDisplayInternal() {
           </p>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-8 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
           {doctorQueues.map((queue, index) => {
             const isPaused = pausedDoctors.has(queue.doctorId);
             const scheduleDate = isViewingToday
@@ -578,245 +596,369 @@ function LiveQueueDisplayInternal() {
               const isOvernight = startTotal > endTotal;
               return currentTotal < startTotal && (!isOvernight || currentTotal > endTotal);
             })();
+
+            const docTokensForDate = liveTokens.filter((t) => {
+              if (t.doctorId !== queue.doctorId) return false;
+              const tDate = t.appointmentDate || (t.createdAt ? t.createdAt.split('T')[0] : todayStr);
+              return tDate === scheduleDate;
+            });
+            const servedCount = docTokensForDate.filter((t) => t.status === 'completed').length;
+            const maxCap = queue.maxTokensPerDay || 30;
+            const progressPct = Math.min(100, Math.round((servedCount / maxCap) * 100));
+            const initials = queue.doctorName
+              .replace(/^Dr\.?\s+/i, '')
+              .trim()
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((p: string) => p[0])
+              .join('')
+              .toUpperCase();
+            const isExpanded = expandedDoctorId === queue.doctorId;
+            const visibleTokens = isExpanded ? queue.waitingTokens : queue.waitingTokens.slice(0, 6);
+            const remainingCount = Math.max(0, queue.waitingTokens.length - 6);
+
             return (
-            <motion.div
-              key={queue.doctorId}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.1 }}
-            >
-              <Card className="ring-2 ring-teal-500/30 shadow-md transition-all border-0 overflow-hidden flex flex-col bg-white">
-                <CardHeader className="flex flex-row items-start justify-between pb-4 bg-slate-50 border-b border-slate-100">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl overflow-hidden flex-shrink-0 bg-gradient-to-br from-teal-100 to-blue-100 shadow-sm border border-slate-200 flex items-center justify-center">
-                      {queue.image ? (
-                        <ImageWithFallback 
-                          src={queue.image} 
-                          alt={queue.doctorName} 
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-teal-500 to-blue-600 flex items-center justify-center text-white font-bold text-lg">
-                          {queue.doctorName.split(' ')[1]?.charAt(0) || queue.doctorName.charAt(0)}
-                        </div>
-                      )}
+              <motion.div
+                key={queue.doctorId}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: index * 0.05 }}
+              >
+                <Card className="rounded-2xl border border-slate-200/80 shadow-[0_2px_14px_rgba(15,45,42,0.05)] bg-white overflow-hidden flex flex-col">
+                  {/* Card Header */}
+                  <div className="p-4 pb-3 flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 bg-[#e6f6f2] text-[#0d9488] flex items-center justify-center font-semibold text-sm">
+                        {queue.image ? (
+                          <ImageWithFallback
+                            src={queue.image}
+                            alt={queue.doctorName}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          initials
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-[#183b37] truncate">{queue.doctorName}</h3>
+                        <p className="text-xs text-slate-500 truncate">
+                          {queue.specialization} · {formatTime12h(queue.startTime)} – {formatTime12h(queue.endTime)}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <CardTitle className="text-lg">{queue.doctorName}</CardTitle>
-                      <p className="text-sm text-teal-600 font-medium">{queue.specialization}</p>
-                    </div>
+                    <Badge
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border-0 shrink-0 ${
+                        isFutureDate
+                          ? isWorkingOnSelectedDate
+                            ? 'bg-blue-50 text-blue-700'
+                            : 'bg-slate-100 text-slate-500'
+                          : isPastDate
+                          ? 'bg-slate-100 text-slate-500'
+                          : isPaused
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-[#e6f6f2] text-[#0d9488]'
+                      }`}
+                    >
+                      {isFutureDate
+                        ? isWorkingOnSelectedDate
+                          ? 'SCHEDULED'
+                          : 'OFF DUTY'
+                        : isPastDate
+                        ? 'PAST'
+                        : isPaused
+                        ? 'PAUSED'
+                        : 'LIVE'}
+                    </Badge>
                   </div>
-                  <Badge className={
-                    isFutureDate
-                      ? isWorkingOnSelectedDate ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"
-                      : isPastDate
-                      ? "bg-slate-100 text-slate-600"
-                      : isPaused ? "bg-orange-100 text-orange-700" : "bg-green-100 text-green-700 hover:bg-green-200"
-                  }>
-                    {isFutureDate ? (
-                      <><Calendar className="w-3 h-3 mr-1" />{isWorkingOnSelectedDate ? 'Scheduled' : 'Off Duty'}</>
-                    ) : isPastDate ? (
-                      <><Clock className="w-3 h-3 mr-1" />Past Roster</>
-                    ) : (
-                      <>{isPaused ? <Pause className="w-3 h-3 mr-1" /> : <Play className="w-3 h-3 mr-1" />}{isPaused ? 'Paused' : 'Active'}</>
-                    )}
-                  </Badge>
-                </CardHeader>
 
-                <CardContent className="p-0 flex-1 flex flex-col">
-                  <div className="p-6 flex-1 flex flex-col">
-                    <div className="flex justify-between text-xs text-muted-foreground mb-4">
-                      <span>{formatTime12h(queue.startTime)} - {formatTime12h(queue.endTime)}</span>
-                      <span className="font-semibold text-slate-700">Fee: PKR {queue.consultationFee}</span>
-                    </div>
-
+                  {/* Now Serving / Status Box */}
+                  <div className="px-4">
                     <AnimatePresence mode="wait">
-                      {queue.currentToken ? (
+                      {isPaused ? (
+                        <motion.div
+                          key={`paused-${queue.doctorId}`}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          className="bg-[#fef3e2] rounded-2xl p-4 min-h-[108px] flex flex-col justify-center"
+                        >
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">ON BREAK</span>
+                          <div className="text-2xl font-bold text-[#183b37] mt-0.5">Paused</div>
+                          <p className="text-xs text-slate-600 mt-1">Patients keep their places in line.</p>
+                        </motion.div>
+                      ) : queue.currentToken ? (
                         <motion.div
                           key={`current-${queue.currentToken}`}
-                          initial={{ scale: 0.95, opacity: 0 }}
+                          initial={{ scale: 0.98, opacity: 0 }}
                           animate={{ scale: 1, opacity: 1 }}
-                          exit={{ scale: 0.95, opacity: 0 }}
-                          className="bg-gradient-to-br from-teal-500 to-blue-600 rounded-2xl p-6 text-center text-white shadow-md flex-1 flex flex-col justify-center min-h-[180px]"
+                          exit={{ scale: 0.98, opacity: 0 }}
+                          className="bg-[#eaf7f4] rounded-2xl p-4 min-h-[108px] flex flex-col justify-center"
                         >
-                          <div className="text-sm mb-1 text-white/80 font-medium uppercase flex items-center justify-center gap-2">
-                            <span>Now Serving</span>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#0d9488]">
+                              NOW SERVING
+                            </span>
                             {isViewingToday && !isShiftActive && (
-                              <span className="bg-white/20 text-white text-[11px] px-2 py-0.5 rounded-full font-normal lowercase tracking-normal">
+                              <span className="text-[10px] bg-white/80 text-slate-600 px-2 py-0.5 rounded-full">
                                 shift ended
                               </span>
                             )}
                           </div>
-                          <div className="text-6xl font-bold mb-2 text-white">#{queue.currentToken}</div>
-                          <div className="text-base font-medium text-white/90">{queue.currentPatient}</div>
+                          <div className="flex items-center gap-4">
+                            <div>
+                              <div className="text-4xl font-bold text-[#183b37] tabular-nums leading-none">
+                                {String(queue.currentToken).padStart(2, '0')}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-1">Token number</div>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-bold text-[#183b37] truncate">{queue.currentPatient}</div>
+                              <div className="flex items-center gap-2 mt-1">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-[#0d9488]">
+                                  In room
+                                </span>
+                              </div>
+                            </div>
+                          </div>
                         </motion.div>
                       ) : isFutureDate ? (
-                        <div className="bg-gradient-to-br from-slate-50 to-blue-50/40 border border-slate-200 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
-                          <Calendar className="w-10 h-10 text-teal-600/80 mb-2" />
-                          <div className="text-slate-900 font-semibold">
-                            {isWorkingOnSelectedDate ? 'Upcoming Schedule' : 'Off Duty'}
-                          </div>
-                          <div className="text-xs text-muted-foreground mt-1">
+                        <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 min-h-[108px] flex flex-col justify-center">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
+                            {isWorkingOnSelectedDate ? 'UPCOMING SCHEDULE' : 'OFF DUTY'}
+                          </span>
+                          <div className="text-base font-bold text-[#183b37] mt-1">
                             {!isWorkingOnSelectedDate
-                              ? `Doctor is not scheduled on ${format(selectedDate, 'EEEE')}s`
-                              : queue.totalWaiting > 0
-                              ? `${queue.totalWaiting} patient${queue.totalWaiting > 1 ? 's' : ''} booked for this date`
-                              : `Shift scheduled: ${formatTime12h(queue.startTime)} - ${formatTime12h(queue.endTime)}`}
+                              ? `Not scheduled on ${format(selectedDate, 'EEEE')}s`
+                              : `${queue.totalWaiting} patient${queue.totalWaiting === 1 ? '' : 's'} booked`}
                           </div>
                         </div>
                       ) : isPastDate ? (
-                        <div className="bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
-                          <Clock className="w-10 h-10 text-slate-500 mb-2" />
-                          <div className="text-slate-900 font-semibold">Day Concluded</div>
-                          <div className="text-xs text-muted-foreground mt-1">
-                            {queue.totalWaiting > 0
-                              ? `${queue.totalWaiting} unserved token${queue.totalWaiting > 1 ? 's' : ''} remained`
-                              : 'All consultations concluded'}
+                        <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 min-h-[108px] flex flex-col justify-center">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">DAY CONCLUDED</span>
+                          <div className="text-base font-bold text-[#183b37] mt-1">
+                            {queue.totalWaiting > 0 ? `${queue.totalWaiting} unserved` : 'All consultations concluded'}
                           </div>
                         </div>
                       ) : isBeforeShiftToday ? (
-                        <div className="bg-gradient-to-br from-slate-50 to-amber-50/40 border border-amber-100 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
-                          <Clock className="w-10 h-10 text-amber-600/80 mb-2" />
-                          <div className="text-slate-900 font-semibold">Shift Not Started</div>
-                          <div className="text-xs text-muted-foreground mt-1">
-                            {queue.totalWaiting > 0
-                              ? `${queue.totalWaiting} patient${queue.totalWaiting > 1 ? 's' : ''} waiting • Opens at ${formatTime12h(queue.startTime)}`
-                              : `Shift begins today at ${formatTime12h(queue.startTime)}`}
+                        <div className="bg-amber-50/70 border border-amber-100 rounded-2xl p-4 min-h-[108px] flex flex-col justify-center">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">SHIFT NOT STARTED</span>
+                          <div className="text-base font-bold text-[#183b37] mt-1">
+                            Opens at {formatTime12h(queue.startTime)}
                           </div>
+                          <p className="text-xs text-slate-500 mt-0.5">{queue.totalWaiting} waiting</p>
                         </div>
                       ) : !isShiftActive ? (
-                        <div className="bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
-                          <Clock className="w-10 h-10 text-slate-500 mb-2" />
-                          <div className="text-slate-900 font-semibold">Shift Ended</div>
-                          <div className="text-xs text-muted-foreground mt-1">
-                            {queue.totalWaiting > 0 ? `${queue.totalWaiting} unserved patient${queue.totalWaiting > 1 ? 's' : ''} remaining from today's shift` : 'All consultations wrapped up'}
+                        <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 min-h-[108px] flex flex-col justify-center">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">SHIFT ENDED</span>
+                          <div className="text-base font-bold text-[#183b37] mt-1">
+                            {queue.totalWaiting > 0 ? `${queue.totalWaiting} unserved remaining` : 'All consultations wrapped up'}
                           </div>
                         </div>
                       ) : (
-                        <div className="bg-gradient-to-br from-slate-50 to-teal-50/50 border border-teal-100 rounded-2xl p-6 text-center flex-1 flex flex-col justify-center items-center min-h-[180px]">
-                          <AlertCircle className="w-10 h-10 text-teal-600/70 mb-2" />
-                          <div className="text-slate-900 font-medium">Queue Empty</div>
-                          <div className="text-xs text-muted-foreground mt-1">Ready for tokens</div>
+                        <div className="bg-[#f4fbf9] border border-teal-100/80 rounded-2xl p-4 min-h-[108px] flex flex-col justify-center">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#0d9488]">READY</span>
+                          <div className="text-lg font-bold text-[#183b37] mt-0.5">Queue Empty</div>
+                          <p className="text-xs text-slate-500 mt-0.5">Ready for next token</p>
                         </div>
                       )}
                     </AnimatePresence>
+                  </div>
 
-                    {/* Inline Controls */}
+                  {/* Primary & Secondary Action Controls */}
+                  <div className="px-4 pt-3 space-y-2">
                     {isViewingToday ? (
-                      <div className="flex flex-wrap items-center justify-between mt-6 gap-2">
-                        <div className="flex gap-2">
+                      <>
+                        {isPaused ? (
+                          <Button
+                            disabled={isProcessing || !isShiftActive}
+                            onClick={() => handleTogglePause(queue.doctorId)}
+                            className="w-full rounded-full bg-[#e59a24] hover:bg-[#d48b1a] text-white font-semibold h-10 flex items-center justify-between px-4"
+                          >
+                            <span className="w-5" />
+                            <span className="flex items-center gap-1.5 text-sm">
+                              {processingAction === `pause-${queue.doctorId}` ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                              )}
+                              Resume Queue
+                            </span>
+                            <span className="w-5 h-5 rounded-full bg-black/20 text-[11px] flex items-center justify-center">
+                              {index + 1}
+                            </span>
+                          </Button>
+                        ) : (
+                          <Button
+                            disabled={isProcessing || (!queue.currentToken && (queue.totalWaiting === 0 || !isShiftActive))}
+                            onClick={() => handleNextPatient(queue.doctorId, queue.activeTokenId || undefined)}
+                            className="w-full rounded-full bg-[#0d9488] hover:bg-[#0f766e] text-white font-semibold h-10 flex items-center justify-between px-4 disabled:opacity-50"
+                          >
+                            <span className="w-5" />
+                            <span className="flex items-center gap-1.5 text-sm">
+                              {processingAction === `next-${queue.doctorId}` ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                              )}
+                              Call Next Patient
+                            </span>
+                            <span className="w-5 h-5 rounded-full bg-black/20 text-[11px] flex items-center justify-center">
+                              {index + 1}
+                            </span>
+                          </Button>
+                        )}
+
+                        <div className="grid grid-cols-3 gap-2">
                           <Button
                             variant="outline"
                             size="sm"
                             disabled={isProcessing || !queue.currentToken || !isShiftActive}
                             onClick={() => handleSkipPatient(queue.doctorId, queue.activeTokenId || undefined)}
-                            className="border-orange-200 text-orange-600 hover:bg-orange-50 disabled:opacity-40"
+                            className="rounded-full border-slate-200 text-slate-700 hover:bg-slate-50 h-8 text-xs font-medium disabled:opacity-40"
                           >
-                            {processingAction === `skip-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <SkipForward className="w-4 h-4 mr-2" />}
+                            {processingAction === `skip-${queue.doctorId}` ? (
+                              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                            ) : (
+                              <SkipForward className="w-3 h-3 mr-1" />
+                            )}
                             Skip
                           </Button>
                           <Button
+                            variant="outline"
                             size="sm"
-                            disabled={isProcessing || (!queue.currentToken && (queue.totalWaiting === 0 || !isShiftActive))}
-                            onClick={() => handleNextPatient(queue.doctorId, queue.activeTokenId || undefined)}
-                            className="bg-teal-600 hover:bg-teal-700 text-white"
+                            onClick={() => fetchLiveData()}
+                            className="rounded-full border-slate-200 text-slate-700 hover:bg-slate-50 h-8 text-xs font-medium"
                           >
-                            {processingAction === `next-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
-                            {queue.currentToken ? 'Complete & Next' : 'Call Next Patient'}
+                            <RefreshCw className="w-3 h-3 mr-1" />
+                            Refresh
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isProcessing || !isShiftActive}
+                            onClick={() => handleTogglePause(queue.doctorId)}
+                            className="rounded-full border-slate-200 text-slate-700 hover:bg-slate-50 h-8 text-xs font-medium disabled:opacity-40"
+                          >
+                            {processingAction === `pause-${queue.doctorId}` ? (
+                              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                            ) : isPaused ? (
+                              <Play className="w-3 h-3 mr-1" />
+                            ) : (
+                              <Pause className="w-3 h-3 mr-1" />
+                            )}
+                            {isPaused ? 'Resume' : 'Pause'}
                           </Button>
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={isProcessing || !isShiftActive}
-                          onClick={() => handleTogglePause(queue.doctorId)}
-                          className={isPaused ? "text-teal-600 disabled:opacity-40" : "text-orange-600 disabled:opacity-40"}
-                        >
-                          {processingAction === `pause-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : isPaused ? <Play className="w-4 h-4 mr-1" /> : <Pause className="w-4 h-4 mr-1" />}
-                          {isPaused ? 'Resume' : 'Pause'}
-                        </Button>
-                      </div>
+                      </>
                     ) : queue.currentToken ? (
-                      /* When viewing a non-current date where a consultation was left in_progress */
-                      <div className="mt-6 flex items-center justify-between gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl">
-                        <div className="text-xs text-amber-800 font-medium">
-                          Consultation left in progress from {format(selectedDate, "PPP")}
-                        </div>
-                        <Button
-                          size="sm"
-                          disabled={isProcessing}
-                          onClick={() => handleNextPatient(queue.doctorId, queue.activeTokenId || undefined)}
-                          className="bg-teal-600 hover:bg-teal-700 text-white shadow-sm"
-                        >
-                          {processingAction === `next-${queue.doctorId}` ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle2 className="w-4 h-4 mr-2" />}
-                          {queue.currentToken ? 'Complete & Next' : 'Call Next Patient'}
-                        </Button>
+                      <Button
+                        size="sm"
+                        disabled={isProcessing}
+                        onClick={() => handleNextPatient(queue.doctorId, queue.activeTokenId || undefined)}
+                        className="w-full rounded-full bg-[#0d9488] hover:bg-[#0f766e] text-white h-9 text-xs font-semibold"
+                      >
+                        {processingAction === `next-${queue.doctorId}` ? (
+                          <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                        )}
+                        Complete & Next
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  {/* Up Next List */}
+                  <div className="p-4 pt-3 flex-1 flex flex-col">
+                    <div className="flex items-center justify-between text-xs mb-2.5">
+                      <span className="font-semibold text-[#183b37]">Up next</span>
+                      <span className="text-slate-400 font-medium">{queue.totalWaiting} waiting</span>
+                    </div>
+
+                    {visibleTokens.length > 0 ? (
+                      <div className="space-y-2 flex-1">
+                        {visibleTokens.map((token, i) => {
+                          const waitMins = (i + 1) * (queue.avgServiceDuration || 15);
+                          const isWalkIn = token.tokenType === 'walk_in' || !token.patientId;
+                          return (
+                            <div
+                              key={token.id}
+                              className="flex items-center justify-between gap-2 group py-0.5"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-7 h-7 rounded-full bg-[#0d9488] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                                  {String(token.tokenNumber).padStart(2, '0')}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-[#183b37] truncate">
+                                    {token.patientName}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400">
+                                    {isWalkIn ? 'Walk-in' : 'App'}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {token.payment?.status === 'paid' && (
+                                  <Badge className="bg-teal-50 text-teal-700 text-[10px] px-1.5 py-0">
+                                    {token.payment.provider === 'cash_desk' ? 'Paid' : 'Paid'}
+                                  </Badge>
+                                )}
+                                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                  ~{waitMins} min
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCancelToken(token.id, token.tokenNumber)}
+                                  className="text-[11px] text-red-500 hover:text-red-700 opacity-0 group-hover:opacity-100 transition-opacity px-1"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {remainingCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedDoctorId(isExpanded ? null : queue.doctorId)
+                            }
+                            className="w-full flex items-center justify-between text-xs font-semibold text-[#0d9488] hover:text-[#0f766e] pt-1"
+                          >
+                            <span>
+                              {isExpanded ? 'Show fewer' : `+ ${remainingCount} more in queue`}
+                            </span>
+                            <span>{isExpanded ? '↑' : '→'}</span>
+                          </button>
+                        )}
                       </div>
                     ) : (
-                      <div className="mt-6 py-2 px-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500 text-center">
-                        {isFutureDate
-                          ? `Viewing future schedule for ${format(selectedDate, "PPP")}. Live queue controls will activate on that day.`
-                          : `Viewing historical roster for ${format(selectedDate, "PPP")}. Live queue controls are disabled for non-current dates.`}
+                      <div className="text-xs text-slate-400 py-3">
+                        That&apos;s everyone waiting
                       </div>
                     )}
                   </div>
 
-                  {/* Expandable Pending Queue */}
-                  <div className="bg-slate-50 border-t border-slate-100">
-                    <button
-                      onClick={() => setExpandedDoctorId(expandedDoctorId === queue.doctorId ? null : queue.doctorId)}
-                      className="w-full p-4 flex items-center justify-between hover:bg-slate-100 transition-colors"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Users className="w-4 h-4 text-slate-500" />
-                        <span className="font-semibold text-sm text-slate-700">Pending Queue ({queue.totalWaiting})</span>
-                      </div>
-                      {expandedDoctorId === queue.doctorId ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
-                    </button>
-                    
-                    <AnimatePresence>
-                      {expandedDoctorId === queue.doctorId && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          className="overflow-hidden"
-                        >
-                          <div className="p-4 pt-0 space-y-2 max-h-[250px] overflow-y-auto">
-                            {queue.waitingTokens.length > 0 ? queue.waitingTokens.map((token, i) => (
-                              <div key={token.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-slate-200 shadow-sm group">
-                                <div className="flex items-center gap-3">
-                                  <div className="bg-teal-50 text-teal-700 font-bold w-10 h-10 rounded-lg flex items-center justify-center text-sm border border-teal-100">
-                                    #{token.tokenNumber}
-                                  </div>
-                                  <div>
-                                    <div className="font-semibold text-sm text-slate-900">{token.patientName}</div>
-                                    <div className="text-xs text-slate-500">{token.appointmentTime || `${i * (queue.avgServiceDuration || 15)} min wait`}</div>
-                                  </div>
-                                </div>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleCancelToken(token.id, token.tokenNumber)}
-                                  className="text-red-500 hover:text-red-700 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-opacity h-8 px-2"
-                                >
-                                  Remove
-                                </Button>
-                              </div>
-                            )) : (
-                              <div className="text-center py-4 text-sm text-slate-500 bg-white rounded-lg border border-slate-100">
-                                No patients in queue.
-                              </div>
-                            )}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                  {/* Card Footer: Served Today Progress */}
+                  <div className="px-4 py-3 border-t border-slate-100 flex items-center gap-3 text-xs">
+                    <span className="text-slate-500 whitespace-nowrap">
+                      Served today <strong className="text-[#183b37]">{servedCount} of {maxCap}</strong>
+                    </span>
+                    <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          isPaused ? 'bg-[#e59a24]' : 'bg-[#0d9488]'
+                        }`}
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                    <span className="text-slate-500 font-medium tabular-nums">{progressPct}%</span>
                   </div>
-                </CardContent>
-              </Card>
-            </motion.div>
-          )})}
+                </Card>
+              </motion.div>
+            );
+          })}
         </div>
       )}
     </div>

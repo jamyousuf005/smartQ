@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { ImageWithFallback } from '@/components/figma/ImageWithFallback';
 import { getClinicDate } from '@/lib/utils/time';
+import { useSocket } from '@/lib/hooks/useSocket';
 
 interface DoctorStat {
   doctorId: string;
@@ -46,6 +47,10 @@ interface HourlyPatientFlow {
 }
 
 interface DashboardStats {
+  paymentStats?: {
+    trend: { date: string; totalRevenue: number; onlineRevenue: number; deskRevenue: number; manualRefundNotifiedCount: number }[];
+    doctorTrend: { date: string; doctorId: string; revenue: number }[];
+  };
   clinicName?: string;
   totalActiveDoctors?: number;
   patientsServedToday?: number;
@@ -69,27 +74,38 @@ type Period = 'today' | '7d' | '30d' | '90d';
 const formatPkr = (value: number) => `PKR ${value.toLocaleString('en-PK')}`;
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 
-export function DashboardOverview() {
+export function DashboardOverview({ clinicId }: { clinicId?: string }) {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState<Period>('today');
+  const [mounted, setMounted] = useState(false);
+  const { socket, isConnected } = useSocket(clinicId, 'clinic');
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     let active = true;
+    let requestId = 0;
+    const controller = new AbortController();
     async function fetchStats() {
+      const id = ++requestId;
       try {
-        const response = await fetch('/api/admin/stats');
+        const response = await fetch('/api/admin/stats', { cache: 'no-store', signal: controller.signal });
         const json = await response.json();
-        if (active && json.success && json.data) setStats(json.data);
+        if (active && id === requestId && json.success && json.data) setStats(json.data);
       } catch (error) {
-        console.error('Failed to fetch dashboard stats:', error);
+        if (active) console.error('Failed to fetch dashboard stats:', error);
       } finally {
         if (active) setLoading(false);
       }
     }
-    fetchStats();
-    return () => { active = false; };
-  }, []);
+    void fetchStats();
+    const timer = setInterval(() => void fetchStats(), 30000);
+    socket?.on('queue:updated', fetchStats);
+    return () => { active = false; controller.abort(); clearInterval(timer); socket?.off('queue:updated', fetchStats); };
+  }, [socket, isConnected, clinicId]);
 
   const today = getClinicDate();
   const doctors = stats?.doctorStats ?? [];
@@ -117,7 +133,12 @@ export function DashboardOverview() {
       revenue: total.revenue + item.revenue,
     }), { totalTokens: 0, completed: 0, waiting: 0, skipped: 0, cancelled: 0, revenue: 0 });
   }, [period, rangeStartDate, stats?.analyticsTrend, stats?.dailyTokenCount, stats?.patientsCancelledToday, stats?.patientsServedToday, stats?.patientsSkippedToday, stats?.patientsWaitingToday, stats?.revenueTrend, today]);
-  const { totalTokens: dailyTokens, completed: served, waiting, skipped, cancelled, revenue: revenueToday } = selectedMetrics;
+  const ledger = useMemo(() => (stats?.paymentStats?.trend ?? []).filter((day) => day.date >= rangeStartDate && day.date <= today).reduce((sum,day) => ({
+    totalRevenue: sum.totalRevenue + day.totalRevenue, onlineRevenue: sum.onlineRevenue + day.onlineRevenue,
+    deskRevenue: sum.deskRevenue + day.deskRevenue, manualRefundNotifiedCount: sum.manualRefundNotifiedCount + day.manualRefundNotifiedCount,
+  }), { totalRevenue: 0, onlineRevenue: 0, deskRevenue: 0, manualRefundNotifiedCount: 0 }), [stats?.paymentStats, rangeStartDate, today]);
+  const { totalTokens: dailyTokens, completed: served, waiting, skipped, cancelled } = selectedMetrics;
+  const revenueToday = stats?.paymentStats ? ledger.totalRevenue : selectedMetrics.revenue;
   const completion = dailyTokens ? Math.round((served / dailyTokens) * 100) : 0;
   const otherOutcomes = Math.max(0, dailyTokens - served - waiting - skipped - cancelled);
   const outcomes = [
@@ -133,11 +154,17 @@ export function DashboardOverview() {
       if (row.date < rangeStartDate || row.date > today) continue;
       const current = byDoctor.get(row.doctorId) ?? { completed: 0, revenue: 0 };
       current.completed += row.completed;
+      if (!stats?.paymentStats) current.revenue += row.revenue;
+      byDoctor.set(row.doctorId, current);
+    }
+    for (const row of stats?.paymentStats?.doctorTrend ?? []) {
+      if (row.date < rangeStartDate || row.date > today) continue;
+      const current = byDoctor.get(row.doctorId) ?? { completed: 0, revenue: 0 };
       current.revenue += row.revenue;
       byDoctor.set(row.doctorId, current);
     }
     return byDoctor;
-  }, [rangeStartDate, stats?.doctorPerformance, today]);
+  }, [rangeStartDate, stats?.doctorPerformance, stats?.paymentStats, today]);
   const maxDoctorCompletions = Math.max(1, ...doctors.map((doctor) => periodDoctors.get(doctor.doctorId)?.completed ?? 0));
   const selectedDoctors = doctors.map((doctor) => ({
     ...doctor,
@@ -167,10 +194,9 @@ export function DashboardOverview() {
     });
   }, [rangeStartDate, stats?.patientFlowByHour, today]);
   const hasFlowData = flowData.some((item) => item.appBookings > 0 || item.walkIns > 0);
-  const periodRevenue = selectedMetrics.revenue;
   const insights = [
     { icon: Activity, tone: 'bg-amber-50 text-amber-600', title: `${dailyTokens.toLocaleString()} tokens in ${periodLabel.toLowerCase()}`, detail: `${completion}% completed in this period.` },
-    { icon: Zap, tone: 'bg-teal-50 text-teal-700', title: `${served.toLocaleString()} completed`, detail: `${formatPkr(revenueToday)} revenue from completed tokens.` },
+    { icon: Zap, tone: 'bg-teal-50 text-teal-700', title: `${served.toLocaleString()} completed`, detail: `${formatPkr(revenueToday)} recorded payment revenue in this period.` },
     { icon: AlertTriangle, tone: 'bg-rose-50 text-rose-600', title: `${skipped + cancelled} skipped or cancelled`, detail: `${skipped} skipped · ${cancelled} cancelled in this period.` },
     { icon: Stethoscope, tone: 'bg-teal-50 text-teal-700', title: `${stats?.totalActiveDoctors ?? 0} doctors on roster`, detail: `${topDoctor?.periodCompleted ? `${topDoctor.doctorName} served ${topDoctor.periodCompleted} patients in this period.` : 'Doctor performance for this period will appear here.'}` },
   ];
@@ -188,7 +214,7 @@ export function DashboardOverview() {
           <div role="group" aria-label="Revenue chart period" className="flex rounded-full border border-slate-200 bg-white p-1">
             {([{ id: 'today', label: 'Today' }, { id: '7d', label: '7 days' }, { id: '30d', label: 'Month' }, { id: '90d', label: '3 months' }] as const).map(({ id, label }) => <button key={id} type="button" aria-pressed={period === id} onClick={() => setPeriod(id)} className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${period === id ? 'bg-[#e5f5f1] text-[#167b6e]' : 'text-slate-500 hover:text-[#167b6e]'}`}>{label}</button>)}
           </div>
-          <Button onClick={handleExportReport} className="rounded-full bg-[#123d36] px-5 text-white hover:bg-[#0e332d]">
+          <Button onClick={handleExportReport} className="rounded-full bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 px-5 text-white shadow-sm">
             <Download className="mr-2 size-4" />Export Report
           </Button>
         </div>
@@ -199,7 +225,7 @@ export function DashboardOverview() {
           { title: `Tokens · ${periodLabel}`, value: dailyTokens.toLocaleString(), note: `${stats?.totalActiveDoctors ?? 0} doctors on roster`, icon: CalendarDays, style: 'bg-gradient-to-r from-[#118e70] to-[#16b69e] text-white', valueStyle: 'text-white', noteStyle: 'text-white/75' },
           { title: 'Completed', value: served.toLocaleString(), note: `${completion}% of tokens in period`, icon: Check, style: 'bg-white', valueStyle: 'text-[#183b37]', noteStyle: 'text-slate-500' },
           { title: period === 'today' ? 'Waiting now' : 'Waiting', value: waiting.toLocaleString(), note: period === 'today' ? `About ${stats?.avgWaitingTimeMinutes ?? 0} min estimated wait` : `Waiting or in progress · ${periodLabel.toLowerCase()}`, icon: Clock3, style: 'bg-white', valueStyle: 'text-[#183b37]', noteStyle: 'text-slate-500' },
-          { title: `Revenue · ${periodLabel}`, value: formatPkr(revenueToday), note: `${formatPkr(periodRevenue)} in selected range`, icon: () => <span className="text-xs font-bold leading-none">Rs</span>, style: 'bg-white', valueStyle: 'text-[#183b37]', noteStyle: 'text-slate-500' },
+          { title: `Revenue · ${periodLabel}`, value: formatPkr(revenueToday), note: `Online ${formatPkr(ledger.onlineRevenue)} · Desk ${formatPkr(ledger.deskRevenue)}`, icon: () => <span className="text-xs font-bold leading-none">Rs</span>, style: 'bg-white', valueStyle: 'text-[#183b37]', noteStyle: 'text-slate-500' },
         ].map((item, index) => (
           <Card key={item.title} className={`min-h-[124px] rounded-2xl border-0 shadow-[0_4px_18px_rgba(15,45,42,0.08)] ${item.style}`}>
             <CardContent className="flex h-full items-start justify-between p-4 sm:p-5">
@@ -215,6 +241,7 @@ export function DashboardOverview() {
       </section>
 
       <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <p className="text-xs text-slate-500 xl:col-span-12">Manual refund notifications: {ledger.manualRefundNotifiedCount} · excluded from payment revenue.</p>
         <Card className="rounded-2xl border-0 shadow-[0_4px_18px_rgba(15,45,42,0.08)] xl:col-span-8">
           <CardHeader className="gap-2 pb-1 sm:flex-row sm:items-start sm:justify-between">
             <div><CardTitle className="text-base font-semibold text-[#183b37]">Patient flow</CardTitle><CardDescription>{period === 'today' ? 'Tokens issued per hour' : 'Average tokens per day and hour'} · app bookings vs walk-ins</CardDescription>
@@ -222,7 +249,7 @@ export function DashboardOverview() {
             </div>
           </CardHeader>
           <CardContent className="pt-2">
-            {loading ? <Skeleton className="h-[250px] w-full rounded-xl" /> : !hasFlowData ? <div className="flex h-[220px] items-center justify-center text-sm text-slate-500">No token activity recorded for {periodLabel.toLowerCase()}.</div> : (
+            {loading || !mounted ? <Skeleton className="h-[250px] w-full rounded-xl" /> : !hasFlowData ? <div className="flex h-[220px] items-center justify-center text-sm text-slate-500">No token activity recorded for {periodLabel.toLowerCase()}.</div> : (
               <ResponsiveContainer width="100%" height={220} minWidth={0} minHeight={0}>
                 <AreaChart data={flowData} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
                   <defs><linearGradient id="appBookingsFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#18b2a0" stopOpacity={0.38} /><stop offset="100%" stopColor="#18b2a0" stopOpacity={0.04} /></linearGradient></defs>
@@ -242,10 +269,10 @@ export function DashboardOverview() {
             <CardDescription>Where {periodLabel.toLowerCase()}&apos;s {dailyTokens.toLocaleString()} tokens stand</CardDescription>
           </CardHeader>
           <CardContent>
-            {loading ? <Skeleton className="h-[230px] w-full rounded-xl" /> : (
+            {loading || !mounted ? <Skeleton className="h-[230px] w-full rounded-xl" /> : (
               <div className="grid grid-cols-[minmax(150px,1fr)_minmax(110px,1fr)] items-center gap-2">
                 <div className="relative h-[220px] min-w-0">
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                  <ResponsiveContainer width="100%" height={220} minWidth={0} minHeight={0}>
                     <PieChart><Pie data={dailyTokens ? outcomes.filter((item) => item.value > 0) : [{ name: 'No tokens', value: 1, color: '#e5eeec' }]} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="88%" paddingAngle={3} stroke="none">
                       {(dailyTokens ? outcomes.filter((item) => item.value > 0) : [{ name: 'No tokens', value: 1, color: '#e5eeec' }]).map((item) => <Cell key={item.name} fill={item.color} />)}
                     </Pie><Tooltip /></PieChart>

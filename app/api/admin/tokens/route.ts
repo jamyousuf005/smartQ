@@ -143,7 +143,7 @@ export async function GET(request: Request) {
 
     let query = queryClient
       .from('tokens')
-      .select('*, profiles(name, phone, email), doctors(name, specialization, image)')
+      .select('*, profiles(name, phone, email), doctors(name, specialization, image), payments(status, provider)')
       .in('appointment_date', queryDates)
       .order('token_number', { ascending: true });
 
@@ -178,6 +178,7 @@ export async function GET(request: Request) {
       return {
         id: t.id,
         tokenNumber: t.token_number,
+        payment: t.payments?.find((p: { status: string }) => p.status === 'paid') || t.payments?.[0] || null,
         clinicId: t.clinic_id,
         doctorId: t.doctor_id,
         doctorName: doctorObj?.name || '',

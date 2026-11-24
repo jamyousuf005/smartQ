@@ -1,19 +1,5 @@
+import './config/env.js';
 import * as Sentry from '@sentry/node';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Ensure env variables are loaded before Sentry init
-dotenv.config({
-  path: [
-    path.resolve(__dirname, '../../.env.local'),
-    path.resolve(__dirname, '../.env'),
-    path.resolve(__dirname, '.env')
-  ]
-});
 
 const dsn = process.env.SENTRY_DSN;
 

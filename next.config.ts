@@ -30,6 +30,9 @@ const nextConfig: NextConfig = {
       : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001');
 
     return [
+      { source: '/api/payments/:path*', destination: `${apiBaseUrl}/api/payments/:path*` },
+      { source: '/payments/:path*', destination: `${apiBaseUrl}/payments/:path*` },
+      { source: '/api/doctors/:doctorId/slots', destination: `${apiBaseUrl}/api/doctors/:doctorId/slots` },
       {
         source: '/api/patient/tokens',
         destination: `${apiBaseUrl}/api/patient/tokens`,

@@ -1,6 +1,18 @@
 {
   "rewrites": [
     {
+      "source": "/api/payments/(.*)",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/payments/$1"
+    },
+    {
+      "source": "/payments/(.*)",
+      "destination": "https://smart-q-drqx-seven.vercel.app/payments/$1"
+    },
+    {
+      "source": "/api/doctors/(.*)/slots",
+      "destination": "https://smart-q-drqx-seven.vercel.app/api/doctors/$1/slots"
+    },
+    {
       "source": "/socket.io",
       "destination": "https://smart-q-drqx-seven.vercel.app/socket.io"
     },

@@ -18,6 +18,7 @@ export const walkInSchema = z.object({
   patientName: z.string().min(2, { message: "Patient name must be at least 2 characters long" }).max(100),
   patientPhone: z.string().optional(),
   patientAge: z.number().nullable().optional(),
+  paidAtDesk: z.boolean().optional(),
   notes: z.string().max(500).optional(),
   appointmentDate: dateValidation,
 });

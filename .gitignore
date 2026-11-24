@@ -44,6 +44,7 @@ next-env.d.ts
 supabase/.temp/
 
 # documents
+/docs/
 ClinicQ_System_Specification_v5.pdf
 
 test/

@@ -43,6 +43,7 @@ export function ClinicSettings(_props: { clinicData?: unknown }) {
     notifyTurn: true,
     notifyDelay: true,
     requestFeedback: false,
+    onlinePaymentRequired: false,
   });
   const [savedData, setSavedData] = useState(formData);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -150,6 +151,7 @@ export function ClinicSettings(_props: { clinicData?: unknown }) {
             notifyTurn: c.notificationSettings?.notifyTurn ?? true,
             notifyDelay: c.notificationSettings?.notifyDelay ?? true,
             requestFeedback: c.notificationSettings?.requestFeedback ?? false,
+            onlinePaymentRequired: c.onlinePaymentRequired ?? false,
           };
           setFormData(nextFormData);
           setSavedData(nextFormData);
@@ -240,6 +242,7 @@ export function ClinicSettings(_props: { clinicData?: unknown }) {
             requestFeedback: formData.requestFeedback,
           },
           advanceBookingDays,
+          onlinePaymentRequired: formData.onlinePaymentRequired,
         }),
       });
 
@@ -609,6 +612,12 @@ export function ClinicSettings(_props: { clinicData?: unknown }) {
       </Card>
 
       {/* Notification Settings */}
+      <Card className="p-6">
+        <label className="flex items-start gap-3">
+          <input type="checkbox" role="switch" className="mt-1 size-5 accent-teal-600" checked={formData.onlinePaymentRequired} onChange={(event) => handleChange('onlinePaymentRequired', event.target.checked)} />
+          <span><span className="block font-semibold">Online payment required</span><span className="mt-1 block text-sm text-slate-500">App patients pay the full consultation fee online before a token is confirmed. Walk-ins still pay at the desk.</span></span>
+        </label>
+      </Card>
       <Card className="p-6">
         <h3 className="text-lg text-gray-900 mb-6 font-semibold">Notification Settings</h3>
 

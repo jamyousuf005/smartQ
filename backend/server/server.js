@@ -1,24 +1,11 @@
+import './config/env.js';
 import './instrument.js';
 import * as Sentry from '@sentry/node';
 import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
 import { randomUUID } from 'crypto';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-// Authoritatively load the single root .env.local file (located 2 levels up in clerk-nextjs)
-dotenv.config({
-  path: [
-    path.resolve(__dirname, '../../.env.local'),
-    path.resolve(__dirname, '../.env'),
-    path.resolve(__dirname, '.env')
-  ]
-});
 
 import { createAdapter } from '@socket.io/redis-adapter';
 import Redis from 'ioredis';
@@ -27,6 +14,8 @@ import Redis from 'ioredis';
 import { queueRouter } from './routes/queue.js';
 import { tokensRouter } from './routes/tokens.js';
 import { doctorsRouter } from './routes/doctors.js';
+import { paymentsRouter, paymentWebhook, paymentLandings } from './routes/payments.js';
+import { startPaymentJobs } from './services/payments.js';
 import { createAuthClient, createAdminClient, requireAuth, requireAdmin } from './supabase.js';
 
 const app = express();
@@ -79,6 +68,7 @@ app.use((req, res, next) => {
 
   next();
 });
+app.post('/api/payments/webhook', express.raw({ type: 'application/json', limit: '256kb' }), paymentWebhook);
 app.use(express.json());
 
 // Socket.io initialization (forces websocket transport, disabling polling)
@@ -146,6 +136,10 @@ app.use('/api/queue', queueRouter);
 app.use('/api/patient/tokens', tokensRouter);
 app.use('/api/admin/tokens', tokensRouter); // tokensRouter handles /walk-in
 app.use('/api/admin/doctors', doctorsRouter);
+app.use('/api/doctors', doctorsRouter);
+app.use('/api/payments', paymentsRouter);
+app.use('/payments', paymentLandings);
+startPaymentJobs(io);
 
 io.use(async (socket, next) => {
   try {
@@ -155,6 +149,7 @@ io.use(async (socket, next) => {
       const { data: { user }, error } = await authClient.auth.getUser(token);
       if (!error && user) {
         socket.data.userId = user.id;
+        socket.join(`patient:${user.id}`);
       }
     }
     next();

@@ -1,8 +1,10 @@
 import express from 'express';
 import { createAdminClient, requireAuth } from '../supabase.js';
 import { captureRouteError } from '../observability.js';
+import { listDoctorSlots, requirePatient } from './payments.js';
 
 export const doctorsRouter = express.Router();
+doctorsRouter.get('/:id/slots', requireAuth, requirePatient, listDoctorSlots);
 
 // PATCH /api/doctors/:id/availability
 doctorsRouter.patch('/:id/availability', requireAuth, async (req, res) => {

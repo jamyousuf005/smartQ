@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@sentry/node": "^11.11.0",
+    "@sfpy/node-core": "0.3.7",
     "@socket.io/redis-adapter": "^8.3.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
