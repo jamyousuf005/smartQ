@@ -194,8 +194,19 @@ export async function GET() {
         phone: clinic.phone,
         email: clinic.email,
         website: clinic.website,
+        clinicType: clinic.clinic_type ?? 'general',
+        license: clinic.license_number ?? '',
+        emergencyPhone: clinic.emergency_phone ?? '',
         openTime: clinic.open_time,
         closeTime: clinic.close_time,
+        saturdayStart: clinic.saturday_open_time ?? '09:00',
+        saturdayEnd: clinic.saturday_close_time ?? '18:00',
+        sundayStart: clinic.sunday_open_time ?? '10:00',
+        sundayEnd: clinic.sunday_close_time ?? '16:00',
+        avgDuration: clinic.avg_visit_duration ?? 15,
+        bufferTime: clinic.appointment_buffer_minutes ?? 5,
+        gracePeriod: clinic.no_show_grace_period_minutes ?? 10,
+        notificationSettings: clinic.notification_settings ?? {},
         workingDays: clinic.working_days || [],
         specialties: clinic.specialties || [],
         facilities: clinic.facilities || [],
@@ -330,18 +341,38 @@ export async function PATCH(request: Request) {
     }
 
     const updatePayload: Record<string, any> = {};
-    if (body.clinicName) updatePayload.clinic_name = body.clinicName;
+    if (body.clinicName !== undefined) updatePayload.clinic_name = body.clinicName;
     if (body.tagline !== undefined) updatePayload.tagline = body.tagline;
     if (body.description !== undefined) updatePayload.description = body.description;
-    if (body.address) updatePayload.address = body.address;
+    if (body.address !== undefined) updatePayload.address = body.address;
     if (body.city) updatePayload.city = body.city;
     if (body.state !== undefined) updatePayload.state = body.state;
     if (body.zipCode !== undefined) updatePayload.zip_code = body.zipCode;
-    if (body.phone) updatePayload.phone = body.phone;
-    if (body.email) updatePayload.email = body.email;
+    if (body.phone !== undefined) updatePayload.phone = body.phone;
+    if (body.email !== undefined) updatePayload.email = body.email;
     if (body.website !== undefined) updatePayload.website = body.website;
-    if (body.openTime) updatePayload.open_time = body.openTime;
-    if (body.closeTime) updatePayload.close_time = body.closeTime;
+    if (body.clinicType !== undefined) updatePayload.clinic_type = body.clinicType;
+    if (body.license !== undefined) updatePayload.license_number = body.license;
+    if (body.emergencyPhone !== undefined) updatePayload.emergency_phone = body.emergencyPhone;
+    if (body.openTime !== undefined) updatePayload.open_time = body.openTime;
+    if (body.closeTime !== undefined) updatePayload.close_time = body.closeTime;
+    if (body.saturdayStart !== undefined) updatePayload.saturday_open_time = body.saturdayStart;
+    if (body.saturdayEnd !== undefined) updatePayload.saturday_close_time = body.saturdayEnd;
+    if (body.sundayStart !== undefined) updatePayload.sunday_open_time = body.sundayStart;
+    if (body.sundayEnd !== undefined) updatePayload.sunday_close_time = body.sundayEnd;
+    for (const [key, column, min, max] of [
+      ['avgDuration', 'avg_visit_duration', 1, 240],
+      ['bufferTime', 'appointment_buffer_minutes', 0, 240],
+      ['gracePeriod', 'no_show_grace_period_minutes', 0, 240],
+    ] as const) {
+      if (body[key] === undefined) continue;
+      const value = Number(body[key]);
+      if (!Number.isInteger(value) || value < min || value > max) {
+        return NextResponse.json({ success: false, error: `Invalid ${key}` }, { status: 400 });
+      }
+      updatePayload[column] = value;
+    }
+    if (body.notificationSettings !== undefined) updatePayload.notification_settings = body.notificationSettings;
     if (body.workingDays) updatePayload.working_days = body.workingDays;
     if (body.specialties) updatePayload.specialties = body.specialties;
     if (body.facilities) updatePayload.facilities = body.facilities;
@@ -383,8 +414,19 @@ export async function PATCH(request: Request) {
         phone: updatedClinic.phone,
         email: updatedClinic.email,
         website: updatedClinic.website,
+        clinicType: updatedClinic.clinic_type ?? 'general',
+        license: updatedClinic.license_number ?? '',
+        emergencyPhone: updatedClinic.emergency_phone ?? '',
         openTime: updatedClinic.open_time,
         closeTime: updatedClinic.close_time,
+        saturdayStart: updatedClinic.saturday_open_time ?? '09:00',
+        saturdayEnd: updatedClinic.saturday_close_time ?? '18:00',
+        sundayStart: updatedClinic.sunday_open_time ?? '10:00',
+        sundayEnd: updatedClinic.sunday_close_time ?? '16:00',
+        avgDuration: updatedClinic.avg_visit_duration ?? 15,
+        bufferTime: updatedClinic.appointment_buffer_minutes ?? 5,
+        gracePeriod: updatedClinic.no_show_grace_period_minutes ?? 10,
+        notificationSettings: updatedClinic.notification_settings ?? {},
         workingDays: updatedClinic.working_days,
         specialties: updatedClinic.specialties,
         facilities: updatedClinic.facilities,

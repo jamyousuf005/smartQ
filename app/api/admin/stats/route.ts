@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
 import { setCache } from '@/lib/cache-helper';
-import { getActiveShiftDate, getClinicDate } from '@/lib/utils/time';
+import { getActiveShiftDate, getClinicDate, getClinicTimeParts } from '@/lib/utils/time';
 
 /**
  * @swagger
@@ -114,18 +114,22 @@ export async function GET(request: Request) {
     const ninetyDaysAgo = new Date();
     ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
     const startOfNinetyDays = ninetyDaysAgo.toISOString().split('T')[0] + 'T00:00:00.000Z';
+    const flowStart = new Date(`${targetDate}T00:00:00.000Z`);
+    flowStart.setUTCDate(flowStart.getUTCDate() - 89);
+    const flowStartDate = flowStart.toISOString().slice(0, 10);
 
     const [year, month, day] = today.split('-').map(Number);
     const previousDate = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
     const queueDates = isCurrentDate ? [targetDate, previousDate] : [targetDate];
 
-    const [clinicRes, doctorsRes, dailyTokensRes, monthlyTokenRes, revenueTokensRes, queuesRes] = await Promise.all([
+    const [clinicRes, doctorsRes, dailyTokensRes, monthlyTokenRes, revenueTokensRes, queuesRes, flowTokensRes] = await Promise.all([
       queryClient.from('clinics').select('id, clinic_name').eq('id', targetClinicId).single(),
       queryClient.from('doctors').select('*').eq('clinic_id', targetClinicId),
-      queryClient.from('tokens').select('id, status').eq('clinic_id', targetClinicId).eq('appointment_date', targetDate),
+      queryClient.from('tokens').select('id, status, doctor_id, appointment_date, created_at, estimated_time, patient_id').eq('clinic_id', targetClinicId).eq('appointment_date', targetDate),
       queryClient.from('tokens').select('*', { count: 'exact', head: true }).eq('clinic_id', targetClinicId).gte('created_at', startOfMonth),
-      queryClient.from('tokens').select('created_at, doctors(consultation_fee)').eq('clinic_id', targetClinicId).eq('status', 'completed').gte('created_at', startOfNinetyDays),
+      queryClient.from('tokens').select('created_at, status, doctor_id, patient_id, doctors(consultation_fee)').eq('clinic_id', targetClinicId).gte('created_at', startOfNinetyDays),
       queryClient.from('queues').select('*').eq('clinic_id', targetClinicId).in('date', queueDates),
+      queryClient.from('tokens').select('appointment_date, created_at, estimated_time, patient_id').eq('clinic_id', targetClinicId).gte('appointment_date', flowStartDate).lte('appointment_date', targetDate),
     ]);
 
     if (clinicRes.error || !clinicRes.data) {
@@ -162,26 +166,60 @@ export async function GET(request: Request) {
     
     const monthlyTokenCount = monthlyTokenRes.count || 0;
     
-    const revenueTokens = revenueTokensRes.data || [];
+    const analyticsTokens = revenueTokensRes.data || [];
+    const revenueTokens = analyticsTokens.filter((token) => token.status === 'completed');
     
     // Calculate monthly served count from the 90 days of tokens
     const monthlyServedCount = revenueTokens.filter(t => new Date(t.created_at) >= new Date(startOfMonth)).length;
 
     let totalMonthlyRevenue = 0;
     const dailyRevenueMap: Record<string, number> = {};
+    const dailyAnalyticsMap = new Map<string, { totalTokens: number; completed: number; waiting: number; skipped: number; cancelled: number; revenue: number }>();
+    const doctorPerformanceMap = new Map<string, { date: string; doctorId: string; completed: number; revenue: number }>();
+    const patientFlowMap = new Map<string, { date: string; hour: number; appBookings: number; walkIns: number }>();
 
-    revenueTokens.forEach((token: any) => {
-      const fee = Number(token.doctors?.consultation_fee) || 0;
-      
-      // Add to monthly revenue only if it's within the current month
-      if (new Date(token.created_at) >= new Date(startOfMonth)) {
-        totalMonthlyRevenue += fee;
-      }
+    const addPatientFlowToken = (token: any) => {
+      if (!token.appointment_date) return;
+      const hourSource = token.estimated_time || token.created_at;
+      if (!hourSource) return;
+      const parsedHour = new Date(hourSource);
+      if (Number.isNaN(parsedHour.getTime())) return;
+      const hour = getClinicTimeParts(parsedHour).currentHours;
+      const key = `${token.appointment_date}:${hour}`;
+      const flow = patientFlowMap.get(key) || { date: token.appointment_date, hour, appBookings: 0, walkIns: 0 };
+      if (token.patient_id) flow.appBookings += 1;
+      else flow.walkIns += 1;
+      patientFlowMap.set(key, flow);
+    };
+    for (const token of flowTokensRes.data || []) {
+      if (token.appointment_date !== targetDate) addPatientFlowToken(token);
+    }
+    dailyTokens.forEach(addPatientFlowToken);
 
-      // Local date parsing using clinic timezone to avoid graph date shifts
+    analyticsTokens.forEach((token: any) => {
+      if (!token.created_at) return;
       const localDateStr = getClinicDate(new Date(token.created_at));
-      
-      dailyRevenueMap[localDateStr] = (dailyRevenueMap[localDateStr] || 0) + fee;
+      const daily = dailyAnalyticsMap.get(localDateStr) || { totalTokens: 0, completed: 0, waiting: 0, skipped: 0, cancelled: 0, revenue: 0 };
+      daily.totalTokens += 1;
+      if (token.status === 'completed') daily.completed += 1;
+      else if (token.status === 'waiting' || token.status === 'in_progress') daily.waiting += 1;
+      else if (token.status === 'skipped') daily.skipped += 1;
+      else if (token.status === 'cancelled') daily.cancelled += 1;
+
+      const fee = Number(token.doctors?.consultation_fee) || 0;
+      if (token.status === 'completed') {
+        daily.revenue += fee;
+        if (new Date(token.created_at) >= new Date(startOfMonth)) totalMonthlyRevenue += fee;
+        dailyRevenueMap[localDateStr] = (dailyRevenueMap[localDateStr] || 0) + fee;
+        if (token.doctor_id) {
+          const key = `${localDateStr}:${token.doctor_id}`;
+          const doctorDaily = doctorPerformanceMap.get(key) || { date: localDateStr, doctorId: token.doctor_id, completed: 0, revenue: 0 };
+          doctorDaily.completed += 1;
+          doctorDaily.revenue += fee;
+          doctorPerformanceMap.set(key, doctorDaily);
+        }
+      }
+      dailyAnalyticsMap.set(localDateStr, daily);
     });
 
     const revenueTrend = Object.keys(dailyRevenueMap)
@@ -192,6 +230,9 @@ export async function GET(request: Request) {
         };
       })
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+    const analyticsTrend = Array.from(dailyAnalyticsMap, ([date, values]) => ({ date, ...values }))
+      .sort((a, b) => a.date.localeCompare(b.date));
 
     const doctorStats = doctorList.map((doc) => ({
       doctorId: doc.id,
@@ -217,6 +258,9 @@ export async function GET(request: Request) {
       patientsCancelledToday,
       totalMonthlyRevenue,
       revenueTrend,
+      analyticsTrend,
+      doctorPerformance: Array.from(doctorPerformanceMap.values()),
+      patientFlowByHour: Array.from(patientFlowMap.values()),
       avgWaitingTimeMinutes,
       doctorStats,
       queues: effectiveQueues,

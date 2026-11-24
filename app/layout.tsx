@@ -13,11 +13,10 @@ export const metadata: Metadata = {
   description: "Modern smart clinic queue management and appointment booking portal.",
   icons: {
     icon: [
-      { url: "/favicon.ico" },
-      { url: "/favicon.png", type: "image/png" },
+      { url: "/clinicq-logo.jpg?v=2", type: "image/jpeg" },
     ],
-    shortcut: "/favicon.ico",
-    apple: "/favicon.png",
+    shortcut: "/clinicq-logo.jpg?v=2",
+    apple: "/clinicq-logo.jpg?v=2",
   },
 };
 

@@ -1,19 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
-import { 
-  Users, 
-  Calendar, 
-  Clock, 
-  Activity, 
-  Award, 
-  Target, 
-  Download, 
-  UserCheck, 
-  Stethoscope 
-} from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../ui/card';
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, AlertTriangle, CalendarDays, Check, Clock3, Download, IndianRupee, Stethoscope, Users, Zap } from 'lucide-react';
+import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { toast } from 'sonner';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { ImageWithFallback } from '@/components/figma/ImageWithFallback';
+import { getClinicDate } from '@/lib/utils/time';
 
 interface DoctorStat {
   doctorId: string;
@@ -25,379 +20,290 @@ interface DoctorStat {
   rating: number;
   image?: string;
 }
-import { Badge } from '../ui/badge';
-import { Button } from '../ui/button';
-import { Skeleton } from '../ui/skeleton';
-import { ImageWithFallback } from '../figma/ImageWithFallback';
-import dynamic from 'next/dynamic';
 
-const RevenueChart = dynamic(() => import('./RevenueChart').then(mod => mod.RevenueChart), { 
-  ssr: false, 
-  loading: () => <Skeleton className="h-[350px] w-full rounded-xl" /> 
-});
-import { 
-  PieChart, 
-  Pie, 
-  Cell, 
-  Tooltip, 
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid
-} from 'recharts';
-import { toast } from 'sonner';
+interface AnalyticsDay {
+  date: string;
+  totalTokens: number;
+  completed: number;
+  waiting: number;
+  skipped: number;
+  cancelled: number;
+  revenue: number;
+}
+
+interface DoctorPerformance {
+  date: string;
+  doctorId: string;
+  completed: number;
+  revenue: number;
+}
+
+interface HourlyPatientFlow {
+  date: string;
+  hour: number;
+  appBookings: number;
+  walkIns: number;
+}
+
+interface DashboardStats {
+  clinicName?: string;
+  totalActiveDoctors?: number;
+  patientsServedToday?: number;
+  dailyTokenCount?: number;
+  monthlyTokenCount?: number;
+  monthlyServedCount?: number;
+  patientsWaitingToday?: number;
+  patientsSkippedToday?: number;
+  patientsCancelledToday?: number;
+  totalMonthlyRevenue?: number;
+  revenueTrend?: { date: string; revenue: number }[];
+  analyticsTrend?: AnalyticsDay[];
+  doctorPerformance?: DoctorPerformance[];
+  patientFlowByHour?: HourlyPatientFlow[];
+  avgWaitingTimeMinutes?: number;
+  doctorStats?: DoctorStat[];
+}
+
+type Period = 'today' | '7d' | '30d' | '90d';
+
+const formatPkr = (value: number) => `PKR ${value.toLocaleString('en-PK')}`;
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 
 export function DashboardOverview() {
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [period, setPeriod] = useState<Period>('today');
 
   useEffect(() => {
+    let active = true;
     async function fetchStats() {
       try {
-        const res = await fetch('/api/admin/stats');
-        const json = await res.json();
-        if (json.success && json.data) {
-          setStats(json.data);
-        }
-      } catch (err) {
-        console.error('Failed to fetch dashboard stats:', err);
+        const response = await fetch('/api/admin/stats');
+        const json = await response.json();
+        if (active && json.success && json.data) setStats(json.data);
+      } catch (error) {
+        console.error('Failed to fetch dashboard stats:', error);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     fetchStats();
+    return () => { active = false; };
   }, []);
 
-  const handleExportReport = () => {
-    toast.success('Report exported successfully! 📊');
-  };
-
-  const activeDoctorsCount = stats?.totalActiveDoctors ?? 0;
-  const servedToday = stats?.patientsServedToday ?? 0;
-  const dailyTokens = stats?.dailyTokenCount ?? 0;
-  const monthlyTokens = stats?.monthlyTokenCount ?? 0;
-  const monthlyServed = stats?.monthlyServedCount ?? 0;
-  const avgWait = stats?.avgWaitingTimeMinutes ?? 0;
-  const clinicName = stats?.clinicName || 'Your Registered Clinic';
-  const doctorStats = stats?.doctorStats || [];
-
-  const waitingToday = stats?.patientsWaitingToday ?? 0;
-  const skippedToday = stats?.patientsSkippedToday ?? 0;
-  const cancelledToday = stats?.patientsCancelledToday ?? 0;
-
-  const statCards = [
-    {
-      title: "Today's Total Tokens",
-      value: dailyTokens.toString(),
-      statusText: `Total Issued Today`,
-      icon: Calendar,
-      color: 'from-blue-500 to-blue-600'
-    },
-    {
-      title: 'Completed Today',
-      value: servedToday.toString(),
-      statusText: `${servedToday} Successfully Served`,
-      icon: Users,
-      color: 'from-green-500 to-green-600'
-    },
-    {
-      title: 'Currently Waiting',
-      value: waitingToday.toString(),
-      statusText: `${waitingToday} In Queue`,
-      icon: Clock,
-      color: 'from-yellow-500 to-yellow-600'
-    },
-    {
-      title: 'Avg Est. Wait',
-      value: avgWait > 0 ? `${avgWait} mins` : '0 mins',
-      statusText: 'Per Patient',
-      icon: Activity,
-      color: 'from-orange-500 to-amber-600'
+  const today = getClinicDate();
+  const doctors = stats?.doctorStats ?? [];
+  const daysInPeriod = period === 'today' ? 1 : period === '7d' ? 7 : period === '30d' ? 30 : 90;
+  const periodLabel = period === 'today' ? 'Today' : period === '7d' ? 'Last 7 days' : period === '30d' ? 'Last 30 days' : 'Last 3 months';
+  const rangeStartDate = useMemo(() => {
+    const [year, month, day] = today.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, day - daysInPeriod + 1)).toISOString().slice(0, 10);
+  }, [daysInPeriod, today]);
+  const selectedMetrics = useMemo(() => {
+    if (period === 'today') return {
+      totalTokens: stats?.dailyTokenCount ?? 0,
+      completed: stats?.patientsServedToday ?? 0,
+      waiting: stats?.patientsWaitingToday ?? 0,
+      skipped: stats?.patientsSkippedToday ?? 0,
+      cancelled: stats?.patientsCancelledToday ?? 0,
+      revenue: stats?.revenueTrend?.find((item) => item.date === today)?.revenue ?? 0,
+    };
+    return (stats?.analyticsTrend ?? []).filter((item) => item.date >= rangeStartDate && item.date <= today).reduce((total, item) => ({
+      totalTokens: total.totalTokens + item.totalTokens,
+      completed: total.completed + item.completed,
+      waiting: total.waiting + item.waiting,
+      skipped: total.skipped + item.skipped,
+      cancelled: total.cancelled + item.cancelled,
+      revenue: total.revenue + item.revenue,
+    }), { totalTokens: 0, completed: 0, waiting: 0, skipped: 0, cancelled: 0, revenue: 0 });
+  }, [period, rangeStartDate, stats?.analyticsTrend, stats?.dailyTokenCount, stats?.patientsCancelledToday, stats?.patientsServedToday, stats?.patientsSkippedToday, stats?.patientsWaitingToday, stats?.revenueTrend, today]);
+  const { totalTokens: dailyTokens, completed: served, waiting, skipped, cancelled, revenue: revenueToday } = selectedMetrics;
+  const completion = dailyTokens ? Math.round((served / dailyTokens) * 100) : 0;
+  const otherOutcomes = Math.max(0, dailyTokens - served - waiting - skipped - cancelled);
+  const outcomes = [
+    { name: 'Completed', value: served, color: '#13b58a' },
+    { name: 'Waiting', value: waiting, color: '#f2a51a' },
+    { name: 'Skipped', value: skipped, color: '#94a3b0' },
+    { name: 'Cancelled', value: cancelled, color: '#ed6b6b' },
+    ...(otherOutcomes ? [{ name: 'Other', value: otherOutcomes, color: '#cbd5e1' }] : []),
+  ];
+  const periodDoctors = useMemo(() => {
+    const byDoctor = new Map<string, { completed: number; revenue: number }>();
+    for (const row of stats?.doctorPerformance ?? []) {
+      if (row.date < rangeStartDate || row.date > today) continue;
+      const current = byDoctor.get(row.doctorId) ?? { completed: 0, revenue: 0 };
+      current.completed += row.completed;
+      current.revenue += row.revenue;
+      byDoctor.set(row.doctorId, current);
     }
+    return byDoctor;
+  }, [rangeStartDate, stats?.doctorPerformance, today]);
+  const maxDoctorCompletions = Math.max(1, ...doctors.map((doctor) => periodDoctors.get(doctor.doctorId)?.completed ?? 0));
+  const selectedDoctors = doctors.map((doctor) => ({
+    ...doctor,
+    periodCompleted: periodDoctors.get(doctor.doctorId)?.completed ?? 0,
+    periodRevenue: periodDoctors.get(doctor.doctorId)?.revenue ?? 0,
+  }));
+  const topDoctor = selectedDoctors.reduce((top, doctor) => doctor.periodCompleted > (top?.periodCompleted ?? 0) ? doctor : top, selectedDoctors[0]);
+  const flowData = useMemo(() => {
+    const hourlyTotals = new Map<number, { appBookings: number; walkIns: number }>();
+    for (const item of stats?.patientFlowByHour ?? []) {
+      if (item.date < rangeStartDate || item.date > today) continue;
+      const total = hourlyTotals.get(item.hour) ?? { appBookings: 0, walkIns: 0 };
+      total.appBookings += item.appBookings;
+      total.walkIns += item.walkIns;
+      hourlyTotals.set(item.hour, total);
+    }
+    const hours = new Set(Array.from({ length: 12 }, (_, index) => index + 8));
+    hourlyTotals.forEach((_, hour) => hours.add(hour));
+    return Array.from(hours).sort((a, b) => a - b).map((hour) => {
+      const total = hourlyTotals.get(hour) ?? { appBookings: 0, walkIns: 0 };
+      return {
+        hour,
+        label: `${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'}`,
+        appBookings: Math.round(total.appBookings),
+        walkIns: Math.round(total.walkIns),
+      };
+    });
+  }, [rangeStartDate, stats?.patientFlowByHour, today]);
+  const hasFlowData = flowData.some((item) => item.appBookings > 0 || item.walkIns > 0);
+  const periodRevenue = selectedMetrics.revenue;
+  const insights = [
+    { icon: Activity, tone: 'bg-amber-50 text-amber-600', title: `${dailyTokens.toLocaleString()} tokens in ${periodLabel.toLowerCase()}`, detail: `${completion}% completed in this period.` },
+    { icon: Zap, tone: 'bg-teal-50 text-teal-700', title: `${served.toLocaleString()} completed`, detail: `${formatPkr(revenueToday)} revenue from completed tokens.` },
+    { icon: AlertTriangle, tone: 'bg-rose-50 text-rose-600', title: `${skipped + cancelled} skipped or cancelled`, detail: `${skipped} skipped · ${cancelled} cancelled in this period.` },
+    { icon: Stethoscope, tone: 'bg-teal-50 text-teal-700', title: `${stats?.totalActiveDoctors ?? 0} doctors on roster`, detail: `${topDoctor?.periodCompleted ? `${topDoctor.doctorName} served ${topDoctor.periodCompleted} patients in this period.` : 'Doctor performance for this period will appear here.'}` },
   ];
 
-  // Dynamic token distribution chart data
-  const tokenDistribution = [
-    { status: 'Completed', count: servedToday, color: '#10b981' },
-    { status: 'In Queue', count: waitingToday, color: '#3b82f6' },
-    { status: 'Skipped', count: skippedToday, color: '#f59e0b' },
-    { status: 'Cancelled', count: cancelledToday, color: '#ef4444' },
-  ];
+  const handleExportReport = () => toast.success('Report exported successfully! 📊');
 
   return (
-    <div className="space-y-6">
-      {/* Header with Export Button */}
-      <div className="flex items-center justify-between">
+    <div className="space-y-4 text-slate-800 sm:space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          {loading ? (
-            <div className="space-y-2">
-              <Skeleton className="h-8 w-64" />
-              <Skeleton className="h-4 w-80" />
+          <h1 className="text-2xl font-bold tracking-tight text-[#183b37]">Overview</h1>
+          <p className="mt-1 text-sm text-slate-500">{new Date(`${today}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div role="group" aria-label="Revenue chart period" className="flex rounded-full border border-slate-200 bg-white p-1">
+            {([{ id: 'today', label: 'Today' }, { id: '7d', label: '7 days' }, { id: '30d', label: 'Month' }, { id: '90d', label: '3 months' }] as const).map(({ id, label }) => <button key={id} type="button" aria-pressed={period === id} onClick={() => setPeriod(id)} className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${period === id ? 'bg-[#e5f5f1] text-[#167b6e]' : 'text-slate-500 hover:text-[#167b6e]'}`}>{label}</button>)}
+          </div>
+          <Button onClick={handleExportReport} className="rounded-full bg-[#123d36] px-5 text-white hover:bg-[#0e332d]">
+            <Download className="mr-2 size-4" />Export Report
+          </Button>
+        </div>
+      </div>
+
+      <section aria-label="Today's key metrics" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { title: `Tokens · ${periodLabel}`, value: dailyTokens.toLocaleString(), note: `${stats?.totalActiveDoctors ?? 0} doctors on roster`, icon: CalendarDays, style: 'bg-gradient-to-r from-[#118e70] to-[#16b69e] text-white', valueStyle: 'text-white', noteStyle: 'text-white/75' },
+          { title: 'Completed', value: served.toLocaleString(), note: `${completion}% of tokens in period`, icon: Check, style: 'bg-white', valueStyle: 'text-[#183b37]', noteStyle: 'text-slate-500' },
+          { title: period === 'today' ? 'Waiting now' : 'Waiting', value: waiting.toLocaleString(), note: period === 'today' ? `About ${stats?.avgWaitingTimeMinutes ?? 0} min estimated wait` : `Waiting or in progress · ${periodLabel.toLowerCase()}`, icon: Clock3, style: 'bg-white', valueStyle: 'text-[#183b37]', noteStyle: 'text-slate-500' },
+          { title: `Revenue · ${periodLabel}`, value: formatPkr(revenueToday), note: `${formatPkr(periodRevenue)} in selected range`, icon: () => <span className="text-xs font-bold leading-none">Rs</span>, style: 'bg-white', valueStyle: 'text-[#183b37]', noteStyle: 'text-slate-500' },
+        ].map((item, index) => (
+          <Card key={item.title} className={`min-h-[124px] rounded-2xl border-0 shadow-[0_4px_18px_rgba(15,45,42,0.08)] ${item.style}`}>
+            <CardContent className="flex h-full items-start justify-between p-4 sm:p-5">
+              <div>
+                <p className={`text-xs font-semibold uppercase tracking-wide ${item.style === 'bg-white' ? 'text-slate-500' : 'text-white/80'}`}>{item.title}</p>
+                {loading ? <Skeleton className="mt-3 h-8 w-28" /> : <p className={`mt-2 text-2xl font-bold tracking-tight ${item.valueStyle}`}>{item.value}</p>}
+                <p className={`mt-2 text-xs ${item.noteStyle}`}>{item.note}</p>
+              </div>
+              <span className={`rounded-xl p-2.5 ${index === 0 ? 'bg-white/15' : 'bg-[#e7f6f2] text-[#138b76]'}`}><item.icon className="size-4" /></span>
+            </CardContent>
+          </Card>
+        ))}
+      </section>
+
+      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Card className="rounded-2xl border-0 shadow-[0_4px_18px_rgba(15,45,42,0.08)] xl:col-span-8">
+          <CardHeader className="gap-2 pb-1 sm:flex-row sm:items-start sm:justify-between">
+            <div><CardTitle className="text-base font-semibold text-[#183b37]">Patient flow</CardTitle><CardDescription>{period === 'today' ? 'Tokens issued per hour' : 'Average tokens per day and hour'} · app bookings vs walk-ins</CardDescription>
+              <div className="mt-2 flex gap-4 text-xs text-slate-500"><span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#18b2a0]" />App bookings</span><span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[#efa51b]" />Walk-ins</span></div>
             </div>
-          ) : (
-            <>
-              <h2 className="text-2xl text-gray-900 font-bold">{clinicName} — Analytics</h2>
-              <p className="text-sm text-gray-500 mt-1">Real-time performance metrics and doctor insights</p>
-            </>
-          )}
-        </div>
-        <Button
-          onClick={handleExportReport}
-          className="bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white"
-        >
-          <Download className="w-4 h-4 mr-2" />
-          Export Report
-        </Button>
-      </div>
-
-      {/* Top 4 Real Overview Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-          <Card className="bg-gradient-to-br from-teal-500 to-teal-600 text-white hover:shadow-xl transition-shadow border-0">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-white/80">Active Doctors</CardTitle>
-              <div className="p-2 bg-white/20 backdrop-blur-sm rounded-md">
-                <UserCheck className="h-4 w-4 text-white" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <Skeleton className="h-8 w-20 bg-white/30 my-1" />
-              ) : (
-                <div className="text-2xl font-bold text-white">{activeDoctorsCount}</div>
-              )}
-              <p className="text-xs text-white/70 mt-1 flex items-center">
-                <Activity className="h-3 w-3 mr-1" />
-                Live Database
-              </p>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <Card className="bg-gradient-to-br from-blue-500 to-blue-600 text-white hover:shadow-xl transition-shadow border-0">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-white/80">Monthly Tokens</CardTitle>
-              <div className="p-2 bg-white/20 backdrop-blur-sm rounded-md">
-                <Calendar className="h-4 w-4 text-white" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <Skeleton className="h-8 w-20 bg-white/30 my-1" />
-              ) : (
-                <div className="text-2xl font-bold text-white">{monthlyTokens}</div>
-              )}
-              <p className="text-xs text-white/70 mt-1 flex items-center">
-                <Target className="h-3 w-3 mr-1" />
-                This Month
-              </p>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
-          <Card className="bg-gradient-to-br from-green-500 to-green-600 text-white hover:shadow-xl transition-shadow border-0">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-white/80">Monthly Served</CardTitle>
-              <div className="p-2 bg-white/20 backdrop-blur-sm rounded-md">
-                <Users className="h-4 w-4 text-white" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <Skeleton className="h-8 w-20 bg-white/30 my-1" />
-              ) : (
-                <div className="text-2xl font-bold text-white">{monthlyServed}</div>
-              )}
-              <p className="text-xs text-white/70 mt-1 flex items-center">
-                <Target className="h-3 w-3 mr-1" />
-                This Month
-              </p>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
-          <Card className="bg-gradient-to-br from-purple-500 to-purple-600 text-white hover:shadow-xl transition-shadow border-0">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium text-white/80">Completion Rate</CardTitle>
-              <div className="p-2 bg-white/20 backdrop-blur-sm rounded-md">
-                <Award className="h-4 w-4 text-white" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <Skeleton className="h-8 w-24 bg-white/30 my-1" />
-              ) : (
-                <div className="text-2xl font-bold text-white">{monthlyTokens > 0 ? Math.round((monthlyServed / monthlyTokens) * 100) : 0}%</div>
-              )}
-              <p className="text-xs text-white/70 mt-1 flex items-center">
-                <Target className="h-3 w-3 mr-1" />
-                All Time
-              </p>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </div>
-
-      {/* Today's Stats Grid */}
-      <div>
-        <h3 className="text-lg text-gray-900 font-semibold mb-4">Clinic Performance Breakdown</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {statCards.map((stat, index) => {
-            const Icon = stat.icon;
-            
-            return (
-              <motion.div
-                key={stat.title}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4 + index * 0.1 }}
-              >
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">{stat.title}</CardTitle>
-                    <Icon className="h-4 w-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    {loading ? (
-                      <Skeleton className="h-8 w-16 my-1" />
-                    ) : (
-                      <div className="text-2xl font-bold">{stat.value}</div>
-                    )}
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {stat.statusText}
-                    </p>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Token Distribution & Active Roster Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-1">
-          <CardHeader>
-            <CardTitle className="text-lg font-semibold">Token Distribution</CardTitle>
-            <CardDescription>Daily breakdown</CardDescription>
+          </CardHeader>
+          <CardContent className="pt-2">
+            {loading ? <Skeleton className="h-[250px] w-full rounded-xl" /> : !hasFlowData ? <div className="flex h-[220px] items-center justify-center text-sm text-slate-500">No token activity recorded for {periodLabel.toLowerCase()}.</div> : (
+              <ResponsiveContainer width="100%" height={220} minWidth={0} minHeight={0}>
+                <AreaChart data={flowData} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
+                  <defs><linearGradient id="appBookingsFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#18b2a0" stopOpacity={0.38} /><stop offset="100%" stopColor="#18b2a0" stopOpacity={0.04} /></linearGradient></defs>
+                  <CartesianGrid vertical={false} stroke="#edf1f2" />
+                  <XAxis hide dataKey="label" />
+                  <Tooltip formatter={(value, name) => [Math.round(Number(value)).toLocaleString(), name]} labelFormatter={(label) => label} />
+                  <Area dataKey="appBookings" name="App bookings" type="monotone" stroke="#18b2a0" strokeWidth={2.5} fill="url(#appBookingsFill)" activeDot={{ r: 4, strokeWidth: 2, fill: '#fff' }} />
+                  <Area dataKey="walkIns" name="Walk-ins" type="monotone" stroke="#efa51b" strokeWidth={1.5} fill="transparent" activeDot={{ r: 4, strokeWidth: 2, fill: '#fff' }} />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
+        <Card className="rounded-2xl border-0 shadow-[0_4px_18px_rgba(15,45,42,0.08)] xl:col-span-4">
+          <CardHeader className="pb-1">
+            <CardTitle className="text-base font-semibold text-[#183b37]">Token outcomes</CardTitle>
+            <CardDescription>Where {periodLabel.toLowerCase()}&apos;s {dailyTokens.toLocaleString()} tokens stand</CardDescription>
           </CardHeader>
           <CardContent>
-            {loading ? (
-              <div className="flex flex-col items-center justify-center h-[220px]">
-                <Skeleton className="w-36 h-36 rounded-full" />
-              </div>
-            ) : (
-            <ResponsiveContainer width="100%" height={220}>
-              <PieChart>
-                <Pie
-                  data={tokenDistribution}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={55}
-                  outerRadius={85}
-                  paddingAngle={5}
-                  dataKey="count"
-                >
-                  {tokenDistribution.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          )}
-            <div className="space-y-2 mt-4">
-              {tokenDistribution.map((item) => (
-                <div key={item.status} className="flex items-center justify-between text-sm">
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />
-                    <span className="text-gray-600">{item.status}</span>
+            {loading ? <Skeleton className="h-[230px] w-full rounded-xl" /> : (
+              <div className="grid grid-cols-[minmax(150px,1fr)_minmax(110px,1fr)] items-center gap-2">
+                <div className="relative h-[220px] min-w-0">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                    <PieChart><Pie data={dailyTokens ? outcomes.filter((item) => item.value > 0) : [{ name: 'No tokens', value: 1, color: '#e5eeec' }]} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="88%" paddingAngle={3} stroke="none">
+                      {(dailyTokens ? outcomes.filter((item) => item.value > 0) : [{ name: 'No tokens', value: 1, color: '#e5eeec' }]).map((item) => <Cell key={item.name} fill={item.color} />)}
+                    </Pie><Tooltip /></PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="text-2xl font-bold text-[#183b37]">{completion}%</span><span className="text-xs text-slate-500">completed</span>
                   </div>
-                  {loading ? (
-                    <Skeleton className="h-4 w-8" />
-                  ) : (
-                    <span className="text-gray-900 font-medium">{item.count}</span>
-                  )}
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Registered Doctor Roster Overview */}
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <div>
-              <CardTitle className="text-lg font-semibold">Registered Doctor Roster</CardTitle>
-              <CardDescription>Live database doctor list for {clinicName}</CardDescription>
-            </div>
-            {loading ? (
-              <Skeleton className="h-6 w-28 rounded-full" />
-            ) : (
-              <Badge className="bg-teal-50 text-teal-700 border-teal-200">
-                {doctorStats.length} Total Doctors
-              </Badge>
-            )}
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-            <div className="space-y-3">
-              <Skeleton className="h-16 w-full rounded-xl" />
-              <Skeleton className="h-16 w-full rounded-xl" />
-              <Skeleton className="h-16 w-full rounded-xl" />
-            </div>
-          ) : doctorStats.length === 0 ? (
-            <div className="py-12 text-center text-gray-500">
-              <Stethoscope className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-              <p className="font-medium text-gray-900">No doctors registered yet</p>
-              <p className="text-xs text-gray-500 mt-1">Add doctors in Doctor Management to start issuing queue tokens.</p>
-            </div>
-          ) : (
-              <div className="space-y-3">
-                {doctorStats.map((doc: DoctorStat) => (
-                  <div key={doc.doctorId} className="flex items-center justify-between p-3.5 border rounded-xl hover:bg-gray-50/50 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 bg-teal-50 border border-slate-100 flex items-center justify-center">
-                        {doc.image ? (
-                          <ImageWithFallback
-                            src={doc.image}
-                            alt={doc.doctorName}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="text-teal-700 text-sm font-semibold">
-                            {doc.doctorName.split(' ')[1]?.charAt(0) || doc.doctorName.charAt(0)}
-                          </span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-gray-900">{doc.doctorName}</p>
-                        <p className="text-xs text-muted-foreground">{doc.specialization} • PKR {doc.consultationFee}</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs font-semibold text-teal-700">Max {doc.maxTokensPerDay} Tokens/Day</p>
-                      <p className="text-xs text-muted-foreground">{doc.avgServiceDuration} mins / patient</p>
-                    </div>
-                  </div>
-                ))}
+                <div className="space-y-4">
+                  {outcomes.map((item) => <div key={item.name} className="flex items-center justify-between gap-2 text-sm"><span className="flex items-center gap-2 text-slate-600"><span className="size-2.5 rounded-full" style={{ backgroundColor: item.color }} />{item.name}</span><strong className="text-[#183b37]">{item.value}</strong></div>)}
+                </div>
               </div>
             )}
+            <div className="mt-2 rounded-xl bg-[#e7f6f2] px-3.5 py-3 text-xs text-[#176c60]">{completion}% of tokens in {periodLabel.toLowerCase()} are complete.</div>
           </CardContent>
         </Card>
-      </div>
+      </section>
 
-      {/* Revenue Trend Graph */}
-      <RevenueChart 
-        data={stats?.revenueTrend || []} 
-        loading={loading} 
-        totalMonthlyRevenue={stats?.totalMonthlyRevenue || 0} 
-      />
+      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Card className="rounded-2xl border-0 shadow-[0_4px_18px_rgba(15,45,42,0.08)] xl:col-span-8">
+          <CardHeader className="pb-2"><CardTitle className="text-base font-semibold text-[#183b37]">Doctor performance</CardTitle><CardDescription>Today · roster, consultation time, and ratings</CardDescription></CardHeader>
+          <CardContent>
+            {loading ? <div className="space-y-3">{[0, 1, 2].map((item) => <Skeleton key={item} className="h-14 w-full rounded-xl" />)}</div> : doctors.length === 0 ? (
+              <div className="py-10 text-center"><Users className="mx-auto mb-3 size-9 text-slate-300" /><p className="font-medium text-slate-700">No doctors registered yet</p><p className="mt-1 text-xs text-slate-500">Add doctors in Doctor Management to get started.</p></div>
+            ) : <div className="divide-y divide-slate-100">
+              {selectedDoctors.map((doctor) => <div key={doctor.doctorId} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_160px_130px] md:grid-cols-[minmax(0,1fr)_200px_140px] items-center gap-4 py-3 first:pt-1 last:pb-1">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#e6f6f2] text-sm font-semibold text-[#17786b]">{doctor.image ? <ImageWithFallback src={doctor.image} alt={doctor.doctorName} className="h-full w-full object-cover" /> : initials(doctor.doctorName)}</div>
+                  <div className="min-w-0"><p className="truncate text-sm font-semibold text-[#183b37]">{doctor.doctorName}</p><p className="truncate text-xs text-slate-500">{doctor.specialization}</p></div>
+                </div>
+                <div className="hidden sm:block">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full bg-[#20b29f] transition-all duration-300" style={{ width: `${Math.min(100, (doctor.periodCompleted / maxDoctorCompletions) * 100)}%` }} />
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">{doctor.periodCompleted} served</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-semibold text-[#183b37]">★ {Number(doctor.rating) ? Number(doctor.rating).toFixed(1) : '—'}</p>
+                  <p className="text-[11px] text-slate-500">{doctor.avgServiceDuration} min · {formatPkr(doctor.periodRevenue)}</p>
+                </div>
+              </div>)}
+            </div>}
+            <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 px-4 py-3 sm:grid-cols-3">
+              <div><p className="text-[10px] uppercase tracking-wide text-slate-400">Average tokens / day</p><p className="mt-1 text-sm font-semibold text-[#183b37]">{Math.round(dailyTokens / daysInPeriod)}</p></div>
+              <div><p className="text-[10px] uppercase tracking-wide text-slate-400">Tokens · {periodLabel}</p><p className="mt-1 text-sm font-semibold text-[#183b37]">{dailyTokens.toLocaleString()}</p></div>
+              <div className="col-span-2 sm:col-span-1"><p className="text-[10px] uppercase tracking-wide text-slate-400">Completed · {periodLabel}</p><p className="mt-1 text-sm font-semibold text-[#183b37]">{served.toLocaleString()}</p></div>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500"><span>Revenue · {periodLabel} <strong className="text-[#183b37]">{formatPkr(revenueToday)}</strong></span><span>Completion <strong className="text-[#183b37]">{completion}%</strong></span></div>
+          </CardContent>
+        </Card>
+
+        <Card className="rounded-2xl border-0 shadow-[0_4px_18px_rgba(15,45,42,0.08)] xl:col-span-4">
+          <CardHeader className="pb-2"><CardTitle className="text-base font-semibold text-[#183b37]">Insights</CardTitle><CardDescription>From today&apos;s numbers, in plain words</CardDescription></CardHeader>
+          <CardContent className="divide-y divide-slate-100">
+            {insights.map(({ icon: Icon, tone, title, detail }) => <div key={title} className="flex gap-3 py-3.5 first:pt-1 last:pb-1"><span className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg ${tone}`}><Icon className="size-4" /></span><div><p className="text-sm font-semibold text-[#183b37]">{title}</p><p className="mt-0.5 text-xs leading-relaxed text-slate-500">{detail}</p></div></div>)}
+          </CardContent>
+        </Card>
+      </section>
     </div>
   );
 }

@@ -455,21 +455,31 @@ function LiveQueueDisplayInternal() {
                     <div className="grid gap-2">
                       <Label>Select Doctor</Label>
                       <Select value={walkInDoctor} onValueChange={setWalkInDoctor}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select a doctor" />
+                        <SelectTrigger className="w-full h-10 bg-white">
+                          <SelectValue placeholder={doctors.length === 0 ? "Loading doctors..." : "Select a doctor"} />
                         </SelectTrigger>
-                        <SelectContent>
-                          {doctors.map((doc) => {
-                            const scheduleDate = isViewingToday
-                              ? getActiveShiftDate(doc.startTime || doc.start_time, doc.endTime || doc.end_time, doc.workingDays || doc.working_days, currentTime)
-                              : dateStr;
-                            const isWorking = isDoctorWorkingOnDate(doc.workingDays || doc.working_days, new Date(`${scheduleDate}T12:00:00Z`));
-                            return (
-                              <SelectItem key={doc.id} value={doc.id} disabled={!isWorking}>
-                                {doc.name} — {doc.specialization} {!isWorking ? '(Off on this day)' : ''}
-                              </SelectItem>
-                            );
-                          })}
+                        <SelectContent className="z-[100] max-h-60" position="popper">
+                          {doctors.length === 0 ? (
+                            <SelectItem value="none" disabled>
+                              No doctors found for this clinic
+                            </SelectItem>
+                          ) : (
+                            doctors.map((doc) => {
+                              const rawWorkingDays = doc.workingDays || doc.working_days;
+                              const hasConfiguredDays = Array.isArray(rawWorkingDays) && rawWorkingDays.length > 0;
+                              const scheduleDate = isViewingToday
+                                ? getActiveShiftDate(doc.startTime || doc.start_time, doc.endTime || doc.end_time, rawWorkingDays, currentTime)
+                                : dateStr;
+                              const isWorking = hasConfiguredDays 
+                                ? isDoctorWorkingOnDate(rawWorkingDays, new Date(`${scheduleDate}T12:00:00Z`))
+                                : true; // Fallback: allow receptionist to issue if schedule is flexible
+                              return (
+                                <SelectItem key={doc.id} value={doc.id} disabled={!isWorking}>
+                                  {doc.name} — {doc.specialization} {!isWorking ? '(Off on this day)' : ''}
+                                </SelectItem>
+                              );
+                            })
+                          )}
                         </SelectContent>
                       </Select>
                     </div>
