@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
+import { doctorSchema } from '@/lib/schemas/doctor';
 
 /**
  * @swagger
@@ -186,7 +187,11 @@ export async function PATCH(
     if (body.experience !== undefined) updatePayload.experience = body.experience;
     if (body.specialization) updatePayload.specialization = body.specialization;
     if (body.consultationFee !== undefined) updatePayload.consultation_fee = body.consultationFee;
-    if (body.avgServiceDuration !== undefined) updatePayload.avg_service_duration = body.avgServiceDuration;
+    if (body.avgServiceDuration !== undefined) {
+      const duration = doctorSchema.shape.avgServiceDuration.safeParse(body.avgServiceDuration);
+      if (!duration.success) return NextResponse.json({ success: false, error: duration.error.issues[0].message }, { status: 400 });
+      updatePayload.avg_service_duration = duration.data;
+    }
     if (body.workingDays) updatePayload.working_days = body.workingDays;
     if (body.startTime) updatePayload.start_time = body.startTime;
     if (body.endTime) updatePayload.end_time = body.endTime;

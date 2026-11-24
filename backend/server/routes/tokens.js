@@ -92,8 +92,10 @@ const bookTokenAtomically = async (queryClient, payload) => {
 
   if (error) {
     const message = error.message || '';
-    for (const code of ['PAYMENT_REQUIRED', 'SLOT_TAKEN', 'INVALID_FEE']) {
-      if (message.includes(code)) throw Object.assign(new Error(code.replaceAll('_', ' ').toLowerCase()), { errorCode: code });
+    for (const code of ['PAYMENT_REQUIRED', 'SLOT_TAKEN', 'INVALID_FEE', 'SHIFT_LIMIT_REACHED', 'SHIFT_ENDED']) {
+      if (message.includes(code)) throw Object.assign(new Error(code === 'SHIFT_LIMIT_REACHED'
+        ? 'No booking capacity remains for this shift. Please try the next available day.'
+        : code === 'SHIFT_ENDED' ? 'This shift has ended. Please choose the next available day.' : code.replaceAll('_', ' ').toLowerCase()), { errorCode: code });
     }
     if (message.includes('DAILY_CAP_REACHED')) {
       const capError = new Error('Daily appointment limit reached.');
@@ -327,6 +329,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
     }
 
     if (!token) throw new Error('Failed to insert walk-in token');
+    estimatedTime = token.estimated_time;
 
     // Public payload for broad broadcasts (omits sensitive PII)
     const publicTokenPayload = {
@@ -341,7 +344,8 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
       estimatedTime: estimatedTime ? format12HourTime(estimatedTime) : null,
       estimatedAt: toIsoTimestamp(estimatedTime),
       tokensAhead,
-      estimatedWaitMinutes,
+      estimatedWaitMinutes: !isFuture && estimatedTime
+        ? Math.max(0, Math.ceil((Date.parse(estimatedTime) - Date.now()) / 60000)) : estimatedWaitMinutes,
       tokenType: 'walk_in',
       isWalkIn: true,
       createdAt: token.created_at,
@@ -408,7 +412,7 @@ tokensRouter.post('/walk-in', requireAuth, walkInRateLimiter, async (req, res) =
 
     res.status(201).json({ success: true, message: `Walk-in Token #${token.token_number} issued successfully!`, data: responsePayload });
   } catch (err) {
-    if (['SLOT_TAKEN', 'INVALID_FEE'].includes(err?.errorCode)) return res.status(409).json({ success: false, error: err.message, errorCode: err.errorCode });
+    if (['SLOT_TAKEN', 'INVALID_FEE', 'SHIFT_LIMIT_REACHED', 'SHIFT_ENDED'].includes(err?.errorCode)) return res.status(409).json({ success: false, error: err.message, errorCode: err.errorCode });
     captureRouteError(req, err, '/api/admin/tokens/walk-in');
     console.error('Walk-in Token Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to issue walk-in token' });
@@ -648,6 +652,7 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
     }
 
     if (!token) throw new Error('Failed to insert token');
+    estimatedTime = token.estimated_time;
 
     // Public payload for broadcasts (omits sensitive PII)
     const publicTokenPayload = {
@@ -666,7 +671,8 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
       estimatedTime: estimatedTime ? format12HourTime(estimatedTime) : null,
       estimatedAt: toIsoTimestamp(estimatedTime),
       tokensAhead,
-      estimatedWaitMinutes,
+      estimatedWaitMinutes: !isFuture && estimatedTime
+        ? Math.max(0, Math.ceil((Date.parse(estimatedTime) - Date.now()) / 60000)) : estimatedWaitMinutes,
       createdAt: token.created_at,
       appointmentDate: token.appointment_date,
     };
@@ -731,7 +737,7 @@ tokensRouter.post('/', requireAuth, bookingRateLimiter, async (req, res) => {
 
     res.status(201).json({ success: true, message: `Token #${token.token_number} booked successfully!`, data: responsePayload });
   } catch (err) {
-    if (['PAYMENT_REQUIRED', 'SLOT_TAKEN'].includes(err?.errorCode)) return res.status(409).json({ success: false, error: err.message, errorCode: err.errorCode });
+    if (['PAYMENT_REQUIRED', 'SLOT_TAKEN', 'SHIFT_LIMIT_REACHED', 'SHIFT_ENDED'].includes(err?.errorCode)) return res.status(409).json({ success: false, error: err.message, errorCode: err.errorCode });
     captureRouteError(req, err, '/api/patient/tokens');
     console.error('Token Booking Error:', err);
     res.status(500).json({ success: false, error: err?.message || 'Failed to book token' });

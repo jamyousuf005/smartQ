@@ -13,6 +13,12 @@ const dateValidation = z.string().regex(dateRegex, "Invalid date format (expecte
   );
 }, { message: "Invalid calendar date" }).optional();
 
+export const paymentDateSchema = dateValidation.unwrap();
+export const paymentHoldSchema = z.object({
+  doctorId: z.string().uuid(),
+  date: paymentDateSchema,
+});
+
 export const walkInSchema = z.object({
   doctorId: z.string().uuid({ message: "Invalid doctor ID format" }),
   patientName: z.string().min(2, { message: "Patient name must be at least 2 characters long" }).max(100),

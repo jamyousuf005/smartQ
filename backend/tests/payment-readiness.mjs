@@ -16,7 +16,7 @@ function check(name, task) {
 }
 for (const [table, columns] of [
   ['clinics', 'id,online_payment_required'],
-  ['slot_holds', 'id,expires_at,status'],
+  ['slot_holds', 'id,expires_at,status,reserved_minutes,estimated_at'],
   ['payments', 'id,status,tracker,token_id,appointment_id,resolution'],
 ]) await check(`database:${table}`, async () => {
   const { error } = await db.from(table).select(columns, { head: true }).limit(1).abortSignal(AbortSignal.timeout(7000));
@@ -28,7 +28,7 @@ await check('database:payment-rpcs', async () => {
   if (key?.split('.').length === 3) headers.Authorization = `Bearer ${key}`;
   const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL}/rest/v1/`, { headers, signal: AbortSignal.timeout(7000) });
   const spec = await response.json();
-  const names = ['payment_slots', 'payment_create_hold', 'payment_confirm', 'payment_fail', 'payment_expire_holds', 'payment_walk_in', 'payment_abandon_checkout', 'payment_rebook'];
+  const names = ['payment_capacity', 'payment_slots', 'payment_create_hold', 'payment_confirm', 'payment_fail', 'payment_expire_holds', 'payment_walk_in', 'payment_abandon_checkout', 'payment_rebook'];
   const missing = names.filter(name => !spec.paths?.[`/rpc/${name}`]);
   return { ok: response.ok && missing.length === 0, httpStatus: response.status, missing };
 });

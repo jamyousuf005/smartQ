@@ -7,7 +7,7 @@ vi.mock('../server/observability.js', () => ({ executeMonitoredRpc: mocks.rpc })
 vi.mock('../server/redisClient.js', () => ({ default: null }));
 import { getSafepay, verifyWebhook, paymentHoldMinutes } from '../server/config/safepay.js';
 import { createCheckout, emitPaymentResult, processPaymentWebhook, startPaymentJobs } from '../server/services/payments.js';
-import { paymentWebhook } from '../server/routes/payments.js';
+import { listDoctorCapacity, paymentWebhook } from '../server/routes/payments.js';
 
 const tracker = 'track_test_fixture';
 const stored = { id: 'payment-fixture', status: 'created', tracker, amount_pkr: 1500, failure_reason: 'WEBHOOK_PENDING:payment.succeeded' };
@@ -27,6 +27,33 @@ beforeEach(() => {
 });
 
 describe('Safepay signature and SDK contract', () => {
+  it('returns queue capacity and an automatic ETA without exposing a fixed-time grid', async () => {
+    const doctorId = '00000000-0000-4000-8000-000000000001';
+    const doctor = { start_time: '09:00', end_time: '17:00', working_days: ['Mon'] };
+    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: doctor, error: null }) };
+    mocks.db.from.mockReturnValue(query);
+    mocks.rpc.mockResolvedValue({ data: { mode: 'eta_capacity', doctorId, date: '2026-12-01', consultationMinutes: 7, availableTokens: 3, canBook: true, estimatedAt: '2026-12-01T04:00:00Z', queueEstimatedAt: 'internal' }, error: null });
+    const response = { set: vi.fn().mockReturnThis(), json: vi.fn(), headersSent: false };
+    await listDoctorCapacity({ params: { id: doctorId }, query: { date: '2026-12-01' } }, response);
+    expect(mocks.rpc).toHaveBeenCalledWith(mocks.db, 'payment_capacity', { p_doctor: doctorId, p_date: '2026-12-01' });
+    const data = response.json.mock.calls[0][0].data;
+    expect(data).toMatchObject({ mode: 'eta_capacity', consultationMinutes: 7, availableTokens: 3, canBook: true, slots: [] });
+    expect(data).not.toHaveProperty('queueEstimatedAt');
+  });
+  it('uses the existing active overnight shift date for a today capacity request', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-25T00:30:00Z')); // 05:30 Karachi, previous night's shift.
+      const doctorId = '00000000-0000-4000-8000-000000000001';
+      const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: { start_time: '22:00', end_time: '06:00', working_days: ['Tue'] }, error: null }) };
+      mocks.db.from.mockReturnValue(query);
+      mocks.rpc.mockResolvedValue({ data: { date: '2026-11-24', canBook: true }, error: null });
+      const response = { set: vi.fn().mockReturnThis(), json: vi.fn(), headersSent: false };
+      await listDoctorCapacity({ params: { id: doctorId }, query: { date: '2026-11-25' } }, response);
+      expect(mocks.rpc).toHaveBeenCalledWith(mocks.db, 'payment_capacity', { p_doctor: doctorId, p_date: '2026-11-24' });
+      expect(response.json.mock.calls[0][0].data.date).toBe('2026-11-24');
+    } finally { vi.useRealTimers(); }
+  });
   it('wrong-signature webhook returns HTTP 400 before touching the database', async () => {
     const response = { status: vi.fn().mockReturnThis(), json: vi.fn(), headersSent: false };
     await paymentWebhook({ body: Buffer.from('{}'), get: () => '0'.repeat(128) }, response);

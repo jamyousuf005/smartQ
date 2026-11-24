@@ -344,7 +344,7 @@ export function DoctorManagement() {
                 </div>
                 <div className="flex items-center gap-2 text-gray-600">
                   <Clock className="w-4 h-4 text-teal-600" />
-                  <span>{doctor.avgServiceDuration} mins / patient</span>
+                  <span>ETA: {doctor.avgServiceDuration} min / patient</span>
                 </div>
               </div>
 

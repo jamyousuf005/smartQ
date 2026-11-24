@@ -6,7 +6,7 @@ export interface Doctor {
   experience: number;
   rating?: number;
   consultationFee: number;
-  avgServiceDuration: number;
+  avgServiceDuration: number; // Doctor-specific ETA minutes per patient.
   workingDays: string[];
   startTime: string;
   endTime: string;

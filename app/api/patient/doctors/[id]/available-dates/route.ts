@@ -73,7 +73,7 @@ export async function GET(
     const supabase = createAdminClient();
     const { data: doctor, error } = await supabase
       .from('doctors')
-      .select('clinic_id, working_days, max_tokens_per_day, is_available, clinics(working_days, advance_booking_days)')
+      .select('clinic_id, working_days, max_tokens_per_day, is_available, clinics(working_days, advance_booking_days, online_payment_required)')
       .eq('id', doctorId)
       .single();
 
@@ -86,8 +86,9 @@ export async function GET(
     }
 
     const doctorWorkingDays = doctor.working_days || [];
-    const clinicWorkingDays = (doctor.clinics as any)?.working_days || [];
-    const advanceBookingLimit = (doctor.clinics as any)?.advance_booking_days ?? 15;
+    const clinic = Array.isArray(doctor.clinics) ? doctor.clinics[0] : doctor.clinics;
+    const clinicWorkingDays = clinic?.working_days || [];
+    const advanceBookingLimit = clinic?.advance_booking_days ?? 15;
     const maxTokens = doctor.max_tokens_per_day || 0;
 
     // Fetch all planned clinic closures & doctor leaves within the allowed advance window
@@ -135,6 +136,15 @@ export async function GET(
       const isClinicOpen = clinicWorkingDays.length === 0 || clinicWorkingDays.includes(dayName);
 
       if (isDoctorWorking && isClinicOpen) {
+        // Online booking capacity also includes consultation minutes and live
+        // checkout reservations. Reuse the authoritative payment calculation.
+        let capacity: { canBook: boolean; availableTokens: number; consultationMinutes: number; estimatedAt: string } | null = null;
+        if (clinic?.online_payment_required) {
+          const result = await supabase.rpc('payment_capacity', { p_doctor: doctorId, p_date: targetDateStr });
+          if (result.error) throw result.error;
+          capacity = result.data;
+          if (!capacity?.canBook) continue;
+        }
         // Count active tokens booked for this day (excluding cancelled tokens)
         const { count, error: countError } = await supabase
           .from('tokens')
@@ -165,14 +175,15 @@ export async function GET(
             .maybeSingle();
             
           const nextTokenNumber = (highestTokenData?.token_number || 0) + 1;
-          const tokensRemaining = maxTokens > 0 ? maxTokens - bookedTokens : null;
+          const tokensRemaining = capacity?.availableTokens ?? (maxTokens > 0 ? maxTokens - bookedTokens : null);
 
           availableDates.push({
             date: targetDateStr,
             dayName: dayName,
             tokensRemaining: tokensRemaining,
             dailyTokenCap: maxTokens,
-            nextTokenNumber: nextTokenNumber
+            nextTokenNumber: nextTokenNumber,
+            ...(capacity ? { consultationMinutes: capacity.consultationMinutes, estimatedAt: capacity.estimatedAt } : {}),
           });
         }
       }

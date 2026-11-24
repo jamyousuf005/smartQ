@@ -90,7 +90,7 @@ export const getApiDocs = async () => {
               experience: { type: 'integer', example: 12, description: 'Years of experience' },
               specialization: { type: 'string', example: 'Cardiologist' },
               consultationFee: { type: 'integer', example: 2500, description: 'Fee in PKR' },
-              avgServiceDuration: { type: 'integer', example: 20, description: 'Average consultation time in minutes' },
+              avgServiceDuration: { type: 'integer', example: 20, description: 'Doctor-specific estimated minutes per patient, used for queue ETA and checkout capacity' },
               workingDays: {
                 type: 'array',
                 items: { type: 'string' },

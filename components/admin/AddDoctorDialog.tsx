@@ -281,15 +281,19 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="duration">Avg Service Duration (mins)</Label>
+              <Label htmlFor="duration">ETA per patient (minutes)</Label>
               <Input
                 id="duration"
                 type="number"
+                min={1}
+                step={1}
+                aria-describedby="duration-help"
                 value={formData.avgServiceDuration}
                 onChange={(e) => setFormData({ ...formData, avgServiceDuration: e.target.value })}
                 placeholder="15"
                 className={errors.avgServiceDuration ? 'border-red-500' : ''}
               />
+              <p id="duration-help" className="text-xs text-slate-500">Estimated consultation time for this doctor. Used to calculate queue ETA and reserve capacity during checkout.</p>
               {errors.avgServiceDuration && <p className="text-red-500 text-xs mt-1">{errors.avgServiceDuration}</p>}
             </div>
 

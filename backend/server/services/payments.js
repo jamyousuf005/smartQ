@@ -59,7 +59,7 @@ export async function emitPaymentResult(io, result) {
       io.to(room).emit('token:created', payload);
       io.to(room).emit('ETA_UPDATED', event);
     }
-    io.to(`patient:${p.patient_id}`).emit('notification', { type: 'booking_confirmed', message: 'Booking confirmed', tokenNumber: token.token_number, tokenId: token.id, appointmentId: p.appointment_id, date: token.appointment_date });
+    io.to(`patient:${p.patient_id}`).emit('notification', { type: 'booking_confirmed', message: 'Booking confirmed', tokenNumber: token.token_number, tokenId: token.id, appointmentId: p.appointment_id, date: token.appointment_date, estimatedAt: token.estimated_time });
   }
   if (redis?.status === 'ready') {
     const date = token?.appointment_date;

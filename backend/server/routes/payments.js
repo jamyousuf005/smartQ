@@ -4,17 +4,21 @@ import { createAdminClient, requireAuth, requireAdmin } from '../supabase.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 import { getSafepay, verifyWebhook, paymentHoldMinutes } from '../config/safepay.js';
 import { createCheckout, resumeCheckout, paymentRpc, pendingPrefix, processPaymentWebhook, emitPaymentResult } from '../services/payments.js';
+import { paymentDateSchema as dateSchema, paymentHoldSchema as holdSchema } from '../schemas.js';
+import { getActiveShiftDate, getLocalDate } from '../utils/time.js';
 
 export const paymentsRouter = express.Router();
 export const paymentLandings = express.Router();
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0,10) === value;
-});
-const holdSchema = z.object({ doctorId: z.string().uuid(), date: dateSchema, slotTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:00)?$/) });
 const uuid = z.string().uuid();
-const statuses = { DOCTOR_NOT_FOUND:404, PAYMENT_NOT_FOUND:404, FORBIDDEN:403, PAYMENT_NOT_REQUIRED:409, HOLD_EXISTS:409, QUEUE_FULL:409, SLOT_TAKEN:409, SLOT_UNAVAILABLE:409, INVALID_SLOT:400, INVALID_FEE:400, INVALID_SCHEDULE:400, PATIENT_DOCTOR_LIMIT_REACHED:409, PATIENT_TOTAL_LIMIT_REACHED:409, QUEUE_UNAVAILABLE:409, PAYMENT_NOT_ACTIONABLE:409, PAYMENT_AMOUNT_MISMATCH:409, PAYMENT_UNAVAILABLE:503 };
-const sendError = (res, code, data) => res.status(statuses[code] || 500).json({ success:false, error: code === 'QUEUE_UNAVAILABLE' ? 'This queue cannot accept the patient. The case remains unresolved; arrange a manual refund.' : code.replaceAll('_',' ').toLowerCase(), errorCode:code, ...(data ? {data} : {}) });
+const statuses = { DOCTOR_NOT_FOUND:404, PAYMENT_NOT_FOUND:404, FORBIDDEN:403, PAYMENT_NOT_REQUIRED:409, HOLD_EXISTS:409, QUEUE_FULL:409, SHIFT_LIMIT_REACHED:409, SHIFT_ENDED:409, DATE_OUT_OF_RANGE:400, DOCTOR_ON_BREAK:409, DOCTOR_NOT_WORKING_ON_DAY:409, CLINIC_CLOSED:409, DOCTOR_ON_LEAVE:409, QUEUE_PAUSED:409, QUEUE_CLOSED:409, INVALID_FEE:400, INVALID_SCHEDULE:400, PATIENT_DOCTOR_LIMIT_REACHED:409, PATIENT_TOTAL_LIMIT_REACHED:409, QUEUE_UNAVAILABLE:409, PAYMENT_NOT_ACTIONABLE:409, PAYMENT_AMOUNT_MISMATCH:409, PAYMENT_UNAVAILABLE:503 };
+const messages = {
+  SHIFT_LIMIT_REACHED:'No booking capacity remains for this shift. Please try the next available day.',
+  SHIFT_ENDED:'This shift has ended. Please choose the next available day.',
+  QUEUE_FULL:'The daily token capacity is full. Please choose another day.',
+  QUEUE_UNAVAILABLE:'This queue cannot accept the patient. The case remains unresolved; arrange a manual refund.',
+};
+const sendError = (res, code, data) => res.status(statuses[code] || 500).json({ success:false, error:messages[code] || code.replaceAll('_',' ').toLowerCase(), errorCode:code, ...(data ? {data} : {}) });
+const queueDateFor = (doctor,date) => date===getLocalDate()?getActiveShiftDate(doctor.start_time,doctor.end_time,doctor.working_days):date;
 const route = (handler) => async (req,res) => {
   try { await handler(req,res); }
   catch (err) {
@@ -32,26 +36,28 @@ export const requirePatient = async (req,res,next) => {
 };
 const holdLimiter = createRateLimiter({ windowMs:60000,max:6,errorCode:'RATE_LIMIT_EXCEEDED',message:'Too many checkout attempts. Try again in a minute.',keyGenerator:(req)=>`payment-hold:${req.user.id}` });
 
-export const listDoctorSlots = route(async (req,res) => {
+export const listDoctorCapacity = route(async (req,res) => {
   const doctorId=req.params.doctorId || req.params.id;
   if (!uuid.safeParse(doctorId).success || !dateSchema.safeParse(req.query.date).success) return res.status(400).json({success:false,error:'Provide doctorId and date (YYYY-MM-DD).',errorCode:'VALIDATION_ERROR'});
-  const {data:doctor,error}=await createAdminClient().from('doctors').select('consultation_fee,clinics(online_payment_required)').eq('id',doctorId).maybeSingle();
+  const {data:doctor,error}=await createAdminClient().from('doctors').select('start_time,end_time,working_days').eq('id',doctorId).maybeSingle();
   if (error) throw new Error('Could not load doctor.');
   if (!doctor) return sendError(res,'DOCTOR_NOT_FOUND');
-  const slots=await paymentRpc('payment_slots',{p_doctor:doctorId,p_date:req.query.date});
-  res.set('Cache-Control','no-store').json({success:true,data:{doctorId,date:req.query.date,amountPkr:doctor.consultation_fee,onlinePaymentRequired:doctor.clinics?.online_payment_required ?? false,slots:slots.map(s=>({slotTime:s.slot_time,startsAt:s.slot_at,status:s.status}))}});
+  const capacity=await paymentRpc('payment_capacity',{p_doctor:doctorId,p_date:queueDateFor(doctor,req.query.date)});
+  delete capacity.queueEstimatedAt;
+  // Retire the fixed-time grid; retain the path and empty array for rollout.
+  res.set('Cache-Control','no-store').json({success:true,data:{...capacity,slots:[],message:capacity.reason?(messages[capacity.reason] || capacity.reason.replaceAll('_',' ').toLowerCase()):null}});
 });
 
 paymentsRouter.post('/hold',requireAuth,requirePatient,holdLimiter,route(async(req,res)=>{
   const parsed=holdSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({success:false,error:'Provide doctorId, date and slotTime (HH:MM or HH:MM:00).',errorCode:'VALIDATION_ERROR'});
-  const {doctorId,date,slotTime}=parsed.data;
-  const {data:doctor,error:doctorError}=await createAdminClient().from('doctors').select('clinics(online_payment_required)').eq('id',doctorId).maybeSingle();
+  if (!parsed.success) return res.status(400).json({success:false,error:'Provide doctorId and date (YYYY-MM-DD). ETA and consultation minutes are calculated by the server.',errorCode:'VALIDATION_ERROR'});
+  const {doctorId,date}=parsed.data;
+  const {data:doctor,error:doctorError}=await createAdminClient().from('doctors').select('start_time,end_time,working_days,clinics(online_payment_required)').eq('id',doctorId).maybeSingle();
   if (doctorError) throw new Error('Could not load doctor.');
   if (!doctor) return sendError(res,'DOCTOR_NOT_FOUND');
   if (!doctor.clinics?.online_payment_required) return sendError(res,'PAYMENT_NOT_REQUIRED');
   getSafepay(); // Fail before reserving capacity if provider settings are incomplete.
-  const result=await paymentRpc('payment_create_hold',{p_patient:req.user.id,p_doctor:doctorId,p_date:date,p_slot:slotTime.length===5?`${slotTime}:00`:slotTime,p_minutes:paymentHoldMinutes()});
+  const result=await paymentRpc('payment_create_hold',{p_patient:req.user.id,p_doctor:doctorId,p_date:queueDateFor(doctor,date),p_minutes:paymentHoldMinutes()});
   if (result.errorCode) {
     if (result.errorCode==='HOLD_EXISTS' && result.tracker) {
       try { result.checkoutUrl=await resumeCheckout(result.tracker); } catch { /* Existing hold stays resumable. */ }
@@ -60,7 +66,7 @@ paymentsRouter.post('/hold',requireAuth,requirePatient,holdLimiter,route(async(r
   }
   try {
     const checkout=await createCheckout(result,result.holdId);
-    return res.status(201).json({success:true,data:{holdId:result.holdId,tracker:checkout.tracker,checkoutUrl:checkout.checkoutUrl,expiresAt:result.expiresAt,amountPkr:result.amountPkr,date:result.date,slotTime:result.slotTime}});
+    return res.status(201).json({success:true,data:{holdId:result.holdId,tracker:checkout.tracker,checkoutUrl:checkout.checkoutUrl,expiresAt:result.expiresAt,amountPkr:result.amountPkr,date:result.date,slotTime:result.slotTime,reservedMinutes:result.reservedMinutes,estimatedAt:result.estimatedAt,estimatedWaitMinutes:result.estimatedWaitMinutes}});
   } catch {
     // No stored tracker means checkout was never returned: release this hold.
     // If a tracker exists, leave it resumable and never create another session.
@@ -95,7 +101,7 @@ export const paymentWebhook = route(async(req,res)=>{
 paymentsRouter.get('/alerts',requireAuth,requireAdmin,route(async(req,res)=>{
   if (!req.profile.clinic_id) return sendError(res,'FORBIDDEN');
   const query=createAdminClient().from('payments')
-    .select('*,patient:profiles!payments_patient_id_fkey(name,phone),doctor:doctors!payments_doctor_id_fkey(name),hold:slot_holds(appointment_date,slot_time)')
+    .select('*,patient:profiles!payments_patient_id_fkey(name,phone),doctor:doctors!payments_doctor_id_fkey(name),hold:slot_holds(appointment_date,slot_time,estimated_at,reserved_minutes)')
     .eq('clinic_id',req.profile.clinic_id).eq('status','needs_attention').is('resolution',null).order('paid_at').order('id');
   const data=[];
   for (let offset=0; ;offset+=500) {
@@ -113,7 +119,7 @@ paymentsRouter.post('/:paymentId/book-token',requireAuth,requireAdmin,route(asyn
   if (result.errorCode) return sendError(res,result.errorCode);
   if (result.payment.status !== 'paid') return sendError(res,'PAYMENT_NOT_ACTIONABLE');
   await emitPaymentResult(req.app.get('io'),result);
-  res.json({success:true,data:{status:result.payment.status,tokenId:result.payment.token_id,appointmentId:result.payment.appointment_id,tokenNumber:result.token?.token_number,resolution:result.payment.resolution}});
+  res.json({success:true,data:{status:result.payment.status,tokenId:result.payment.token_id,appointmentId:result.payment.appointment_id,tokenNumber:result.token?.token_number,resolution:result.payment.resolution,estimatedAt:result.token?.estimated_time,reservedMinutes:result.reservedMinutes}});
 }));
 
 paymentsRouter.post('/:paymentId/notify-manual-refund',requireAuth,requireAdmin,route(async(req,res)=>{
@@ -131,12 +137,12 @@ paymentsRouter.post('/:paymentId/notify-manual-refund',requireAuth,requireAdmin,
 }));
 
 paymentsRouter.get('/:tracker/status',requireAuth,requirePatient,route(async(req,res)=>{
-  const {data:p,error}=await createAdminClient().from('payments').select('status,resolution,resolved_at,amount_pkr,appointment_id,token_id,hold:slot_holds(appointment_date,slot_time,status,expires_at),token:tokens(token_number)')
+  const {data:p,error}=await createAdminClient().from('payments').select('status,resolution,resolved_at,amount_pkr,appointment_id,token_id,hold:slot_holds(appointment_date,slot_time,estimated_at,reserved_minutes,status,expires_at),token:tokens(token_number,estimated_time)')
     .eq('tracker',req.params.tracker).eq('patient_id',req.user.id).maybeSingle();
   if (error) throw new Error('Could not retrieve payment.');
   if (!p) return sendError(res,'PAYMENT_NOT_FOUND');
   const status=p.status==='created' && (p.hold?.status==='expired' || Date.parse(p.hold?.expires_at)<=Date.now())?'expired':p.status;
-  res.set('Cache-Control','no-store').json({success:true,data:{status,tokenNumber:p.token?.token_number ?? null,tokenId:p.token_id,appointmentId:p.appointment_id,date:p.hold?.appointment_date,slotTime:p.hold?.slot_time,amountPkr:p.amount_pkr,resolution:p.resolution,resolvedAt:p.resolved_at}});
+  res.set('Cache-Control','no-store').json({success:true,data:{status,tokenNumber:p.token?.token_number ?? null,tokenId:p.token_id,appointmentId:p.appointment_id,date:p.hold?.appointment_date,slotTime:p.hold?.slot_time,estimatedAt:p.token?.estimated_time ?? p.hold?.estimated_at,reservedMinutes:p.hold?.reserved_minutes,amountPkr:p.amount_pkr,resolution:p.resolution,resolvedAt:p.resolved_at}});
 }));
 
 for (const path of ['/redirect','/cancel']) paymentLandings.get(path,(_req,res)=>res.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ClinicQ payment</title><main><h1>Return to ClinicQ</h1><p>You can close this page and check your booking status in the app. This page does not confirm payment.</p></main></html>'));
