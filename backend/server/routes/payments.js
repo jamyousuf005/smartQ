@@ -35,6 +35,115 @@ export const requirePatient = async (req,res,next) => {
   } catch { sendError(res,'FORBIDDEN'); }
 };
 const holdLimiter = createRateLimiter({ windowMs:60000,max:6,errorCode:'RATE_LIMIT_EXCEEDED',message:'Too many checkout attempts. Try again in a minute.',keyGenerator:(req)=>`payment-hold:${req.user.id}` });
+const checkoutResumeLimiter = createRateLimiter({ windowMs:60000,max:6,errorCode:'RATE_LIMIT_EXCEEDED',message:'Too many checkout resume attempts. Wait briefly and try again.',keyGenerator:(req)=>`payment-checkout-resume:${req.user.id}` });
+const checkoutRetryDelayMs = 20000;
+
+async function loadPatientHoldPayment(holdId, patientId) {
+  const {data,error}=await createAdminClient().from('payments')
+    .select('id,tracker,status,amount_pkr,created_at,updated_at,hold:slot_holds(id,status,expires_at,appointment_date,slot_time,reserved_minutes,estimated_at)')
+    .eq('hold_id',holdId).eq('patient_id',patientId).maybeSingle();
+  if (error) throw new Error('Could not retrieve checkout state.');
+  return data;
+}
+
+function holdResponseData(payment, overrides={}) {
+  const hold=payment.hold || {};
+  return {
+    holdId:overrides.holdId || hold.id,
+    tracker:overrides.tracker ?? payment.tracker ?? null,
+    checkoutUrl:overrides.checkoutUrl ?? null,
+    checkoutStatus:overrides.checkoutStatus || 'preparing',
+    canResume:true,
+    expiresAt:overrides.expiresAt || hold.expires_at,
+    amountPkr:overrides.amountPkr ?? payment.amount_pkr,
+    date:overrides.date || hold.appointment_date,
+    slotTime:overrides.slotTime || hold.slot_time,
+    reservedMinutes:overrides.reservedMinutes ?? hold.reserved_minutes,
+    estimatedAt:overrides.estimatedAt || hold.estimated_at,
+    ...(overrides.estimatedWaitMinutes !== undefined ? {estimatedWaitMinutes:overrides.estimatedWaitMinutes} : {}),
+    retryAfterSeconds:overrides.retryAfterSeconds ?? 3,
+  };
+}
+
+function sendCheckoutPreparing(res,payment,overrides={}) {
+  const data=holdResponseData(payment,overrides);
+  res.set('Cache-Control','no-store').set('Retry-After',String(data.retryAfterSeconds));
+  return res.status(202).json({success:true,data});
+}
+
+function checkoutRetryAfter(payment) {
+  const lastAttempt=Date.parse(payment.updated_at || payment.created_at || '');
+  if (!Number.isFinite(lastAttempt)) return Math.ceil(checkoutRetryDelayMs/1000);
+  return Math.max(1,Math.ceil((checkoutRetryDelayMs-(Date.now()-lastAttempt))/1000));
+}
+
+async function claimTrackerlessCheckout(payment, patientId) {
+  const cutoff=new Date(Date.now()-checkoutRetryDelayMs).toISOString();
+  const {data,error}=await createAdminClient().from('payments').update({updated_at:new Date().toISOString()})
+    .eq('id',payment.id).eq('patient_id',patientId).eq('status','created').is('tracker',null)
+    .lt('updated_at',cutoff).select('id').maybeSingle();
+  if (error) throw new Error('Could not claim checkout retry.');
+  return Boolean(data);
+}
+
+function holdIsLive(payment) {
+  const hold=payment.hold || {};
+  const expiresAt=hold.expires_at;
+  return hold.status==='active' && Number.isFinite(Date.parse(expiresAt)) && Date.parse(expiresAt)>Date.now();
+}
+
+async function prepareExistingHold(req,res,payment) {
+  const base=holdResponseData(payment);
+  if (payment.status!=='created' || !holdIsLive(payment)) {
+    return sendError(res,'PAYMENT_NOT_ACTIONABLE',{...base,checkoutStatus:!holdIsLive(payment)?'expired':payment.status,canResume:false});
+  }
+
+  if (payment.tracker) {
+    try {
+      const checkoutUrl=await resumeCheckout(payment.tracker);
+      return res.set('Cache-Control','no-store').status(200).json({success:true,data:holdResponseData(payment,{checkoutUrl,checkoutStatus:'ready',retryAfterSeconds:0})});
+    } catch {
+      return sendCheckoutPreparing(res,payment,{retryAfterSeconds:3});
+    }
+  }
+
+  let claimed;
+  try { claimed=await claimTrackerlessCheckout(payment,req.user.id); }
+  catch { return sendCheckoutPreparing(res,payment,{retryAfterSeconds:checkoutRetryAfter(payment)}); }
+  if (!claimed) return sendCheckoutPreparing(res,payment,{retryAfterSeconds:checkoutRetryAfter(payment)});
+
+  try {
+    const checkout=await createCheckout({paymentId:payment.id,amountPkr:payment.amount_pkr},payment.hold.id);
+    return res.set('Cache-Control','no-store').status(200).json({success:true,data:holdResponseData(payment,{tracker:checkout.tracker,checkoutUrl:checkout.checkoutUrl,checkoutStatus:'ready',retryAfterSeconds:0})});
+  } catch {
+    let latest=payment;
+    try { latest=await loadPatientHoldPayment(payment.hold.id,req.user.id) || payment; } catch { /* The client can retry by hold ID after the cooldown. */ }
+    if (latest.status!=='created' || !holdIsLive(latest)) {
+      return sendError(res,'PAYMENT_NOT_ACTIONABLE',{...holdResponseData(latest),checkoutStatus:!holdIsLive(latest)?'expired':latest.status,canResume:false});
+    }
+    return sendCheckoutPreparing(res,latest,{retryAfterSeconds:latest.tracker?3:checkoutRetryAfter(latest)});
+  }
+}
+
+async function prepareNewHold(req,res,result) {
+  try {
+    const checkout=await createCheckout(result,result.holdId);
+    return res.set('Cache-Control','no-store').status(201).json({success:true,data:{holdId:result.holdId,tracker:checkout.tracker,checkoutUrl:checkout.checkoutUrl,checkoutStatus:'ready',canResume:true,expiresAt:result.expiresAt,amountPkr:result.amountPkr,date:result.date,slotTime:result.slotTime,reservedMinutes:result.reservedMinutes,estimatedAt:result.estimatedAt,estimatedWaitMinutes:result.estimatedWaitMinutes}});
+  } catch {
+    let payment;
+    try { payment=await loadPatientHoldPayment(result.holdId,req.user.id); } catch { /* Keep the known reservation and let the resume endpoint read it later. */ }
+    const fallback={
+      holdId:result.holdId,tracker:payment?.tracker ?? null,checkoutUrl:null,checkoutStatus:'preparing',canResume:true,
+      expiresAt:result.expiresAt,amountPkr:result.amountPkr,date:result.date,slotTime:result.slotTime,
+      reservedMinutes:result.reservedMinutes,estimatedAt:result.estimatedAt,
+      ...(result.estimatedWaitMinutes !== undefined ? {estimatedWaitMinutes:result.estimatedWaitMinutes} : {}),
+      retryAfterSeconds:payment?.tracker?3:checkoutRetryAfter(payment || {created_at:new Date().toISOString()}),
+    };
+    console.warn('Checkout preparation deferred; hold remains resumable',{requestId:req.requestId,holdId:result.holdId,hasTracker:Boolean(fallback.tracker)});
+    res.set('Cache-Control','no-store').set('Retry-After',String(fallback.retryAfterSeconds));
+    return res.status(202).json({success:true,data:fallback});
+  }
+}
 
 export const listDoctorCapacity = route(async (req,res) => {
   const doctorId=req.params.doctorId || req.params.id;
@@ -59,21 +168,20 @@ paymentsRouter.post('/hold',requireAuth,requirePatient,holdLimiter,route(async(r
   getSafepay(); // Fail before reserving capacity if provider settings are incomplete.
   const result=await paymentRpc('payment_create_hold',{p_patient:req.user.id,p_doctor:doctorId,p_date:queueDateFor(doctor,date),p_minutes:paymentHoldMinutes()});
   if (result.errorCode) {
-    if (result.errorCode==='HOLD_EXISTS' && result.tracker) {
-      try { result.checkoutUrl=await resumeCheckout(result.tracker); } catch { /* Existing hold stays resumable. */ }
+    if (result.errorCode==='HOLD_EXISTS' && result.holdId) {
+      const payment=await loadPatientHoldPayment(result.holdId,req.user.id);
+      if (payment) return prepareExistingHold(req,res,payment);
     }
     return sendError(res,result.errorCode,result);
   }
-  try {
-    const checkout=await createCheckout(result,result.holdId);
-    return res.status(201).json({success:true,data:{holdId:result.holdId,tracker:checkout.tracker,checkoutUrl:checkout.checkoutUrl,expiresAt:result.expiresAt,amountPkr:result.amountPkr,date:result.date,slotTime:result.slotTime,reservedMinutes:result.reservedMinutes,estimatedAt:result.estimatedAt,estimatedWaitMinutes:result.estimatedWaitMinutes}});
-  } catch {
-    // No stored tracker means checkout was never returned: release this hold.
-    // If a tracker exists, leave it resumable and never create another session.
-    try { await paymentRpc('payment_abandon_checkout',{p_payment:result.paymentId}); }
-    catch { console.error('Checkout recovery deferred to hold expiry',{paymentId:result.paymentId}); }
-    return res.status(502).json({success:false,error:'Checkout could not be prepared. Retry this request; an existing checkout will be resumed if available.',errorCode:'CHECKOUT_FAILED',data:{holdId:result.holdId,expiresAt:result.expiresAt}});
-  }
+  return prepareNewHold(req,res,result);
+}));
+
+paymentsRouter.post('/holds/:holdId/checkout',requireAuth,requirePatient,checkoutResumeLimiter,route(async(req,res)=>{
+  if (!uuid.safeParse(req.params.holdId).success) return res.status(400).json({success:false,error:'Invalid hold ID.',errorCode:'VALIDATION_ERROR'});
+  const payment=await loadPatientHoldPayment(req.params.holdId,req.user.id);
+  if (!payment) return sendError(res,'PAYMENT_NOT_FOUND');
+  return prepareExistingHold(req,res,payment);
 }));
 
 // Mounted on the app BEFORE express.json(). Only exact raw bytes are verified.

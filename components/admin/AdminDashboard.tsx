@@ -5,11 +5,11 @@ import { Button } from '@/components/ui/button';
 import { motion, AnimatePresence } from 'motion/react';
 import { createClient } from '@/lib/supabase/client';
 import { useEffect } from 'react';
-import { 
-  LayoutDashboard, 
-  Calendar, 
-  UserCog, 
-  Settings, 
+import {
+  LayoutDashboard,
+  Calendar,
+  UserCog,
+  Settings,
   LogOut,
   Menu,
   X,
@@ -111,11 +111,10 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
                 key={item.id}
                 variant="ghost"
                 onClick={() => handleTabChange(item.id)}
-                className={`w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl transition-all h-11 ${
-                  isActive
+                className={`w-full flex items-center justify-start gap-3 px-3.5 py-2.5 rounded-xl transition-all h-11 ${isActive
                     ? 'bg-[#e5f5f1] text-[#167b6e] hover:bg-[#e5f5f1] font-semibold'
                     : 'text-slate-600 hover:bg-slate-50 font-normal'
-                }`}
+                  }`}
               >
                 <Icon className="w-5 h-5 shrink-0" />
                 <span className="truncate">{item.label}</span>
@@ -150,11 +149,10 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
                   <h2 className="text-xl font-semibold text-[#183b37]">
                     {menuItems.find(m => m.id === activeTab)?.label}
                   </h2>
-                  <p className="text-sm text-slate-500">Welcome back, Admin</p>
                 </div>
               )}
             </div>
-            
+
           </div>
         </header>}
 

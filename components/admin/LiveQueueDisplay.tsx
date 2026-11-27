@@ -4,8 +4,8 @@ import Image from 'next/image';
 import { useState, useEffect } from 'react';
 import * as Sentry from '@sentry/nextjs';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  User, Clock, Users, Pause, Play, CheckCircle2, 
+import {
+  User, Clock, Users, Pause, Play, CheckCircle2,
   AlertCircle, Stethoscope, RefreshCw, SkipForward, Loader2, UserPlus, ChevronDown, ChevronUp, Calendar
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
@@ -64,6 +64,13 @@ function LiveQueueDisplayInternal() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingAction, setProcessingAction] = useState<string | null>(null);
   const [pausedDoctors, setPausedDoctors] = useState<Set<string>>(new Set());
+  const [skeletonCount, setSkeletonCount] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      const cached = Number(localStorage.getItem('clinicq_live_doctor_count'));
+      if (cached > 0) return cached;
+    }
+    return 2;
+  });
 
   // Walk-in States
   const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
@@ -98,6 +105,11 @@ function LiveQueueDisplayInternal() {
 
       if (doctorsJson.success && Array.isArray(doctorsJson.data)) {
         setDoctors(doctorsJson.data);
+        const count = doctorsJson.data.length || 1;
+        setSkeletonCount(count);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('clinicq_live_doctor_count', String(count));
+        }
       }
 
       if (statsJson.success && statsJson.data) {
@@ -163,7 +175,7 @@ function LiveQueueDisplayInternal() {
       return;
     }
     setIsAddingWalkIn(true);
-    
+
     try {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
@@ -172,10 +184,10 @@ function LiveQueueDisplayInternal() {
         setIsAddingWalkIn(false);
         return;
       }
-      
+
       const res = await fetch('/api/admin/tokens/walk-in', {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
@@ -188,7 +200,7 @@ function LiveQueueDisplayInternal() {
           appointmentDate: dateStr
         }),
       });
-      
+
       const json = await res.json();
       if (json.success) {
         toast.success(`Walk-in token #${json.data.tokenNumber} added for ${walkInName}`);
@@ -216,15 +228,15 @@ function LiveQueueDisplayInternal() {
     try {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
-      
+
       const res = await fetch('/api/admin/queue/control', {
         method: 'PATCH',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
-        body: JSON.stringify({ 
-          doctorId, 
+        body: JSON.stringify({
+          doctorId,
           action: 'next-patient',
           tokenId,
           appointmentDate: dateStr,
@@ -257,13 +269,13 @@ function LiveQueueDisplayInternal() {
 
       const res = await fetch('/api/admin/queue/control', {
         method: 'PATCH',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
-        body: JSON.stringify({ 
-          doctorId, 
-          action: 'skip-patient', 
+        body: JSON.stringify({
+          doctorId,
+          action: 'skip-patient',
           tokenId,
           appointmentDate: dateStr,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -289,7 +301,7 @@ function LiveQueueDisplayInternal() {
     if (isProcessing) return;
     setIsProcessing(true);
     setProcessingAction(`pause-${doctorId}`);
-    
+
     const isPaused = pausedDoctors.has(doctorId);
     const action = isPaused ? 'resume-queue' : 'pause-queue';
     try {
@@ -298,12 +310,12 @@ function LiveQueueDisplayInternal() {
 
       const res = await fetch('/api/admin/queue/control', {
         method: 'PATCH',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
-        body: JSON.stringify({ 
-          doctorId, 
+        body: JSON.stringify({
+          doctorId,
           action,
           appointmentDate: dateStr,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -331,14 +343,14 @@ function LiveQueueDisplayInternal() {
 
   const handleCancelToken = async (tokenId: string, tokenNumber: number) => {
     if (!confirm(`Are you sure you want to remove token #${tokenNumber} from the queue?`)) return;
-    
+
     try {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
-      
+
       const res = await fetch(`/api/admin/tokens/${tokenId}/cancel`, {
         method: 'PATCH',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session?.access_token}`
         },
@@ -357,18 +369,18 @@ function LiveQueueDisplayInternal() {
   };
 
   const formatTime = (date: Date) => {
-    return date.toLocaleTimeString('en-US', { 
-      hour: '2-digit', 
+    return date.toLocaleTimeString('en-US', {
+      hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-      hour12: true 
+      hour12: true
     });
   };
 
   const doctorQueues: LiveDoctorQueueCard[] = doctors.map(doc => {
     const docTokens = liveTokens.filter(t => t.doctorId === doc.id);
     const activeT = docTokens.find(t => t.status === 'in_progress' || t.status === 'In Progress');
-    const waitingTokens = docTokens.filter(t => 
+    const waitingTokens = docTokens.filter(t =>
       (t.status === 'waiting' || t.status === 'Pending' || t.status === 'Checked-In') &&
       (!activeT || t.id !== activeT.id)
     );
@@ -406,7 +418,6 @@ function LiveQueueDisplayInternal() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#183b37]">{greeting}, Reception Desk</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {format(selectedDate, 'EEEE, MMM d, yyyy')} · {clinicName} — the live floor, all doctors at a glance
           </p>
@@ -462,106 +473,152 @@ function LiveQueueDisplayInternal() {
                 {isFutureDate ? 'Book Walk-in' : 'Walk-in Token'}
               </Button>
             </DialogTrigger>
-              <DialogContent className="sm:max-w-[425px]">
-                <form onSubmit={handleAddWalkIn}>
-                  <DialogHeader>
-                    <DialogTitle>{isFutureDate ? 'Book Walk-in for Future Date' : 'Add Walk-in Patient'}</DialogTitle>
-                    <DialogDescription>
-                      {isFutureDate
-                        ? `Book an in-person appointment for ${format(selectedDate, "PPP")}.`
-                        : "Enter patient details and select a doctor to issue a token."}
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="grid gap-4 py-4">
-                    <div className="grid gap-2">
-                      <Label>Appointment Date</Label>
-                      <div className="text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between">
-                        <span>{format(selectedDate, "PPP")}</span>
-                        <Badge variant="outline" className={isFutureDate ? "text-blue-600 bg-blue-50 border-blue-200" : "text-teal-600 bg-teal-50 border-teal-200"}>
-                          {isFutureDate ? 'Future Date' : 'Today'}
-                        </Badge>
-                      </div>
-                    </div>
-                    <div className="grid gap-2">
-                      <Label>Select Doctor</Label>
-                      <Select value={walkInDoctor} onValueChange={setWalkInDoctor}>
-                        <SelectTrigger className="w-full h-10 bg-white">
-                          <SelectValue placeholder={doctors.length === 0 ? "Loading doctors..." : "Select a doctor"} />
-                        </SelectTrigger>
-                        <SelectContent className="z-[100] max-h-60" position="popper">
-                          {doctors.length === 0 ? (
-                            <SelectItem value="none" disabled>
-                              No doctors found for this clinic
-                            </SelectItem>
-                          ) : (
-                            doctors.map((doc) => {
-                              const rawWorkingDays = doc.workingDays || doc.working_days;
-                              const hasConfiguredDays = Array.isArray(rawWorkingDays) && rawWorkingDays.length > 0;
-                              const scheduleDate = isViewingToday
-                                ? getActiveShiftDate(doc.startTime || doc.start_time, doc.endTime || doc.end_time, rawWorkingDays, currentTime)
-                                : dateStr;
-                              const isWorking = hasConfiguredDays 
-                                ? isDoctorWorkingOnDate(rawWorkingDays, new Date(`${scheduleDate}T12:00:00Z`))
-                                : true; // Fallback: allow receptionist to issue if schedule is flexible
-                              return (
-                                <SelectItem key={doc.id} value={doc.id} disabled={!isWorking}>
-                                  {doc.name} — {doc.specialization} {!isWorking ? '(Off on this day)' : ''}
-                                </SelectItem>
-                              );
-                            })
-                          )}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="name">Patient Name</Label>
-                      <Input
-                        id="name"
-                        value={walkInName}
-                        onChange={(e) => setWalkInName(e.target.value)}
-                        placeholder="e.g. John Doe"
-                        required
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="age">Age (Optional)</Label>
-                      <Input
-                        id="age"
-                        type="number"
-                        value={walkInAge}
-                        onChange={(e) => setWalkInAge(e.target.value)}
-                        placeholder="e.g. 45"
-                        min="1"
-                        max="150"
-                      />
+            <DialogContent className="sm:max-w-[425px]">
+              <form onSubmit={handleAddWalkIn}>
+                <DialogHeader>
+                  <DialogTitle>{isFutureDate ? 'Book Walk-in for Future Date' : 'Add Walk-in Patient'}</DialogTitle>
+                  <DialogDescription>
+                    {isFutureDate
+                      ? `Book an in-person appointment for ${format(selectedDate, "PPP")}.`
+                      : "Enter patient details and select a doctor to issue a token."}
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 py-4">
+                  <div className="grid gap-2">
+                    <Label>Appointment Date</Label>
+                    <div className="text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between">
+                      <span>{format(selectedDate, "PPP")}</span>
+                      <Badge variant="outline" className={isFutureDate ? "text-blue-600 bg-blue-50 border-blue-200" : "text-teal-600 bg-teal-50 border-teal-200"}>
+                        {isFutureDate ? 'Future Date' : 'Today'}
+                      </Badge>
                     </div>
                   </div>
-                  <DialogFooter>
-                    <label className="mr-auto flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-600" checked={paidAtDesk} onChange={(event) => setPaidAtDesk(event.target.checked)} />Paid at desk</label>
-                    <Button type="button" variant="outline" onClick={() => setIsWalkInModalOpen(false)}>
-                      Cancel
-                    </Button>
-                    <Button type="submit" disabled={isAddingWalkIn || !walkInName || !walkInDoctor} className="bg-teal-600 hover:bg-teal-700 text-white">
-                      {isAddingWalkIn ? (
-                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Adding...</>
-                      ) : (
-                        isFutureDate ? 'Book Appointment' : 'Add Patient'
-                      )}
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
+                  <div className="grid gap-2">
+                    <Label>Select Doctor</Label>
+                    <Select value={walkInDoctor} onValueChange={setWalkInDoctor}>
+                      <SelectTrigger className="w-full h-10 bg-white">
+                        <SelectValue placeholder={doctors.length === 0 ? "Loading doctors..." : "Select a doctor"} />
+                      </SelectTrigger>
+                      <SelectContent className="z-[100] max-h-60" position="popper">
+                        {doctors.length === 0 ? (
+                          <SelectItem value="none" disabled>
+                            No doctors found for this clinic
+                          </SelectItem>
+                        ) : (
+                          doctors.map((doc) => {
+                            const rawWorkingDays = doc.workingDays || doc.working_days;
+                            const hasConfiguredDays = Array.isArray(rawWorkingDays) && rawWorkingDays.length > 0;
+                            const scheduleDate = isViewingToday
+                              ? getActiveShiftDate(doc.startTime || doc.start_time, doc.endTime || doc.end_time, rawWorkingDays, currentTime)
+                              : dateStr;
+                            const isWorking = hasConfiguredDays
+                              ? isDoctorWorkingOnDate(rawWorkingDays, new Date(`${scheduleDate}T12:00:00Z`))
+                              : true; // Fallback: allow receptionist to issue if schedule is flexible
+                            return (
+                              <SelectItem key={doc.id} value={doc.id} disabled={!isWorking}>
+                                {doc.name} — {doc.specialization} {!isWorking ? '(Off on this day)' : ''}
+                              </SelectItem>
+                            );
+                          })
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="name">Patient Name</Label>
+                    <Input
+                      id="name"
+                      value={walkInName}
+                      onChange={(e) => setWalkInName(e.target.value)}
+                      placeholder="e.g. John Doe"
+                      required
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="age">Age (Optional)</Label>
+                    <Input
+                      id="age"
+                      type="number"
+                      value={walkInAge}
+                      onChange={(e) => setWalkInAge(e.target.value)}
+                      placeholder="e.g. 45"
+                      min="1"
+                      max="150"
+                    />
+                  </div>
+                </div>
+                <DialogFooter>
+                  <label className="mr-auto flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-600" checked={paidAtDesk} onChange={(event) => setPaidAtDesk(event.target.checked)} />Paid at desk</label>
+                  <Button type="button" variant="outline" onClick={() => setIsWalkInModalOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={isAddingWalkIn || !walkInName || !walkInDoctor} className="bg-teal-600 hover:bg-teal-700 text-white">
+                    {isAddingWalkIn ? (
+                      <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Adding...</>
+                    ) : (
+                      isFutureDate ? 'Book Appointment' : 'Add Patient'
+                    )}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5">
-          {[1, 2, 3].map((n) => (
-            <Card key={n} className="p-5 space-y-4 rounded-2xl border-slate-100">
-              <Skeleton className="w-12 h-12 rounded-full" />
-              <Skeleton className="h-28 w-full rounded-2xl" />
-              <Skeleton className="h-10 w-full rounded-full" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
+          {Array.from({ length: skeletonCount }, (_, i) => i + 1).map((n) => (
+            <Card key={n} className="rounded-2xl border border-slate-200/80 shadow-[0_2px_14px_rgba(15,45,42,0.05)] bg-white overflow-hidden flex flex-col">
+              {/* Header */}
+              <div className="p-4 pb-3 flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="w-10 h-10 rounded-full shrink-0" />
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-4 w-32" />
+                    <Skeleton className="h-3 w-44" />
+                  </div>
+                </div>
+                <Skeleton className="h-5 w-12 rounded-full" />
+              </div>
+              {/* Now Serving Box */}
+              <div className="px-4">
+                <Skeleton className="h-[108px] w-full rounded-2xl" />
+              </div>
+              {/* Controls */}
+              <div className="px-4 pt-3 space-y-2">
+                <Skeleton className="h-10 w-full rounded-full" />
+                <div className="grid grid-cols-3 gap-2">
+                  <Skeleton className="h-8 w-full rounded-full" />
+                  <Skeleton className="h-8 w-full rounded-full" />
+                  <Skeleton className="h-8 w-full rounded-full" />
+                </div>
+              </div>
+              {/* Up Next List */}
+              <div className="p-4 pt-3 space-y-2.5">
+                <div className="flex justify-between">
+                  <Skeleton className="h-3.5 w-14" />
+                  <Skeleton className="h-3.5 w-16" />
+                </div>
+                {[1, 2, 3].map((row) => (
+                  <div key={row} className="flex items-center justify-between gap-2 py-0.5">
+                    <div className="flex items-center gap-2.5">
+                      <Skeleton className="w-7 h-7 rounded-full shrink-0" />
+                      <div className="space-y-1">
+                        <Skeleton className="h-3 w-24" />
+                        <Skeleton className="h-2.5 w-12" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-5 w-14 rounded-full" />
+                  </div>
+                ))}
+              </div>
+              {/* Footer */}
+              <div className="px-4 py-3 border-t border-slate-100 flex items-center gap-3">
+                <Skeleton className="h-3.5 w-28" />
+                <Skeleton className="h-1.5 flex-1 rounded-full" />
+                <Skeleton className="h-3.5 w-8" />
+              </div>
             </Card>
           ))}
         </div>
@@ -647,27 +704,26 @@ function LiveQueueDisplayInternal() {
                       </div>
                     </div>
                     <Badge
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border-0 shrink-0 ${
-                        isFutureDate
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border-0 shrink-0 ${isFutureDate
                           ? isWorkingOnSelectedDate
                             ? 'bg-blue-50 text-blue-700'
                             : 'bg-slate-100 text-slate-500'
                           : isPastDate
-                          ? 'bg-slate-100 text-slate-500'
-                          : isPaused
-                          ? 'bg-amber-50 text-amber-700'
-                          : 'bg-[#e6f6f2] text-[#0d9488]'
-                      }`}
+                            ? 'bg-slate-100 text-slate-500'
+                            : isPaused
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-[#e6f6f2] text-[#0d9488]'
+                        }`}
                     >
                       {isFutureDate
                         ? isWorkingOnSelectedDate
                           ? 'SCHEDULED'
                           : 'OFF DUTY'
                         : isPastDate
-                        ? 'PAST'
-                        : isPaused
-                        ? 'PAUSED'
-                        : 'LIVE'}
+                          ? 'PAST'
+                          : isPaused
+                            ? 'PAUSED'
+                            : 'LIVE'}
                     </Badge>
                   </div>
 
@@ -947,9 +1003,8 @@ function LiveQueueDisplayInternal() {
                     </span>
                     <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          isPaused ? 'bg-[#e59a24]' : 'bg-[#0d9488]'
-                        }`}
+                        className={`h-full rounded-full transition-all duration-300 ${isPaused ? 'bg-[#e59a24]' : 'bg-[#0d9488]'
+                          }`}
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
