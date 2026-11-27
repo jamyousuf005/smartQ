@@ -144,7 +144,7 @@ export function AdminDashboard({ onLogout, clinicData }: AdminDashboardProps) {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               {!sidebarOpen && <Button variant="ghost" size="icon" aria-label="Expand sidebar" onClick={() => setSidebarOpen(true)} className="hover:bg-white rounded-xl transition-colors"><Menu className="w-5 h-5" /></Button>}
-              {activeTab !== 'queue' && (
+              {activeTab !== 'queue' && activeTab !== 'settings' && activeTab !== 'doctors' && (
                 <div>
                   <h2 className="text-xl font-semibold text-[#183b37]">
                     {menuItems.find(m => m.id === activeTab)?.label}
