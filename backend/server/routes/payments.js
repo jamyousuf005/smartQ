@@ -129,7 +129,7 @@ async function prepareNewHold(req,res,result) {
   try {
     const checkout=await createCheckout(result,result.holdId);
     return res.set('Cache-Control','no-store').status(201).json({success:true,data:{holdId:result.holdId,tracker:checkout.tracker,checkoutUrl:checkout.checkoutUrl,checkoutStatus:'ready',canResume:true,expiresAt:result.expiresAt,amountPkr:result.amountPkr,date:result.date,slotTime:result.slotTime,reservedMinutes:result.reservedMinutes,estimatedAt:result.estimatedAt,estimatedWaitMinutes:result.estimatedWaitMinutes}});
-  } catch {
+  } catch (err) {
     let payment;
     try { payment=await loadPatientHoldPayment(result.holdId,req.user.id); } catch { /* Keep the known reservation and let the resume endpoint read it later. */ }
     const fallback={
@@ -139,7 +139,7 @@ async function prepareNewHold(req,res,result) {
       ...(result.estimatedWaitMinutes !== undefined ? {estimatedWaitMinutes:result.estimatedWaitMinutes} : {}),
       retryAfterSeconds:payment?.tracker?3:checkoutRetryAfter(payment || {created_at:new Date().toISOString()}),
     };
-    console.warn('Checkout preparation deferred; hold remains resumable',{requestId:req.requestId,holdId:result.holdId,hasTracker:Boolean(fallback.tracker)});
+    console.warn('Checkout preparation deferred; hold remains resumable',{requestId:req.requestId,holdId:result.holdId,hasTracker:Boolean(fallback.tracker),error:err?.message || String(err)});
     res.set('Cache-Control','no-store').set('Retry-After',String(fallback.retryAfterSeconds));
     return res.status(202).json({success:true,data:fallback});
   }
