@@ -77,7 +77,7 @@ describe('Safepay signature and SDK contract', () => {
     const query = { update: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockImplementation(async () => { operations.push('persist'); return { data: { id: 'payment-fixture' }, error: null }; }) };
     mocks.db.from.mockReturnValue(query);
     const result = await createCheckout({ paymentId: 'payment-fixture', amountPkr: 1500 }, 'hold-fixture');
-    expect(setup).toHaveBeenCalledWith(expect.objectContaining({ amount: 150000, currency: 'PKR', metadata: { hold_id: 'hold-fixture' } }));
+    expect(setup).toHaveBeenCalledWith(expect.objectContaining({ amount: 150000, currency: 'PKR' }));
     expect(operations).toEqual(['persist', 'passport']);
     const url = new URL(result.checkoutUrl);
     expect(url.hostname).toBe('sandbox.api.getsafepay.com');

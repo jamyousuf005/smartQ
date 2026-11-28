@@ -20,7 +20,6 @@ export async function createCheckout(payment, holdId) {
   const session = await sdk.payments.session.setup({
     merchant_api_key: process.env.SAFEPAY_MERCHANT_API_KEY,
     intent: 'CYBERSOURCE', mode: 'payment', currency: 'PKR', amount: payment.amountPkr * 100,
-    metadata: { hold_id: holdId },
   });
   const tracker = session?.data?.tracker?.token;
   if (typeof tracker !== 'string' || !tracker.startsWith('track_')) throw new Error('Unexpected Safepay session response.');
