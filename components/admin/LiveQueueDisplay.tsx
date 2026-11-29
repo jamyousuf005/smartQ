@@ -174,6 +174,10 @@ function LiveQueueDisplayInternal() {
       toast.error('Please select a doctor and enter a patient name');
       return;
     }
+    if (!paidAtDesk) {
+      toast.error('Please confirm payment at desk before proceeding');
+      return;
+    }
     setIsAddingWalkIn(true);
 
     try {
@@ -568,11 +572,11 @@ function LiveQueueDisplayInternal() {
                   </div>
                 </div>
                 <DialogFooter>
-                  <label className="mr-auto flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-600" checked={paidAtDesk} onChange={(event) => setPaidAtDesk(event.target.checked)} />Paid at desk</label>
+                  <label className="mr-auto flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="accent-teal-600" checked={paidAtDesk} onChange={(event) => setPaidAtDesk(event.target.checked)} />Paid at desk *</label>
                   <Button type="button" variant="outline" onClick={() => setIsWalkInModalOpen(false)}>
                     Cancel
                   </Button>
-                  <Button type="submit" disabled={isAddingWalkIn || !walkInName || !walkInDoctor} className="bg-teal-600 hover:bg-teal-700 text-white">
+                  <Button type="submit" disabled={isAddingWalkIn || !walkInName || !walkInDoctor || !paidAtDesk} className="bg-teal-600 hover:bg-teal-700 text-white">
                     {isAddingWalkIn ? (
                       <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Adding...</>
                     ) : (
