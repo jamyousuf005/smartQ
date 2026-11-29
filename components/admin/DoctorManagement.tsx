@@ -241,7 +241,7 @@ export function DoctorManagement() {
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <Card className="p-3.5 rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,45,42,0.04)] bg-white flex items-center gap-3">
+        <Card className="p-3.5 rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,45,42,0.04)] bg-white flex flex-row items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[#e6f6f2] text-[#0d9488] flex items-center justify-center shrink-0">
             <Stethoscope className="w-5 h-5" />
           </div>
@@ -255,7 +255,7 @@ export function DoctorManagement() {
           </div>
         </Card>
 
-        <Card className="p-3.5 rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,45,42,0.04)] bg-white flex items-center gap-3">
+        <Card className="p-3.5 rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,45,42,0.04)] bg-white flex flex-row items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[#e6f6f2] text-[#0d9488] flex items-center justify-center shrink-0">
             <CalendarCheck className="w-5 h-5" />
           </div>
@@ -269,7 +269,7 @@ export function DoctorManagement() {
           </div>
         </Card>
 
-        <Card className="p-3.5 rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,45,42,0.04)] bg-white flex items-center gap-3">
+        <Card className="p-3.5 rounded-2xl border border-slate-200/80 shadow-[0_2px_10px_rgba(15,45,42,0.04)] bg-white flex flex-row items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center shrink-0">
             <Star className="w-5 h-5" />
           </div>
@@ -466,9 +466,9 @@ export function DoctorManagement() {
                                 <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                                 {hasRating ? ratingVal.toFixed(1) : 'New'}
                               </Badge>
-                              {selectedDoctor.experience && (
+                              {selectedDoctor.experience !== undefined && selectedDoctor.experience !== null && (
                                 <span className="text-xs text-slate-500">
-                                  · {selectedDoctor.experience} years experience
+                                  · {selectedDoctor.experience === 0 ? 'Fresh' : `${selectedDoctor.experience} years experience`}
                                 </span>
                               )}
                             </div>

@@ -188,6 +188,22 @@ export async function POST(request: Request) {
       );
     }
 
+    const { data: clinic } = await supabase
+      .from('clinics')
+      .select('working_days')
+      .eq('id', profile.clinic_id)
+      .single();
+
+    if (Array.isArray(clinic?.working_days) && clinic.working_days.length > 0) {
+      const invalidDays = validatedData.workingDays.filter((d) => !clinic.working_days.includes(d));
+      if (invalidDays.length > 0) {
+        return NextResponse.json(
+          { success: false, error: `Doctor working days must be within clinic operating days (${clinic.working_days.join(', ')})` },
+          { status: 400 }
+        );
+      }
+    }
+
     const { data: doctor, error } = await supabase
       .from('doctors')
       .insert([

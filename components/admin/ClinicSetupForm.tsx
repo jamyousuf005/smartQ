@@ -210,20 +210,11 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
   // In same-day operating hours, closing time is after openTime up to 23:30, plus midnight (00:00, 00:30, 01:00).
   const getAvailableClosingSlots = (openTime: string) => {
     if (!openTime) return [];
-    return timeSlots.filter((slot) => {
-      // 1. Same-day hours later than openTime (up to 23:30)
-      const isLaterSameDay = slot.value > openTime;
-      // 2. Midnight / early next day extension up to 01:00 AM
-      const isOvernightUpTo1AM = slot.value === '00:00' || slot.value === '00:30' || slot.value === '01:00';
-
-      // If clinic opens in the evening/night (e.g. 18:00, 20:00), they can close same-day later or up to 01:00 AM
-      if (openTime >= '12:00') {
-        return isLaterSameDay || isOvernightUpTo1AM;
-      }
-
-      // If clinic opens in the morning / daytime (before 12:00), closing time is later same-day, capped at 01:00 AM next morning
-      return isLaterSameDay || isOvernightUpTo1AM;
-    });
+    const sameDayLater = timeSlots.filter((slot) => slot.value > openTime);
+    const overnightUpTo1AM = timeSlots.filter(
+      (slot) => slot.value === '00:00' || slot.value === '00:30' || slot.value === '01:00'
+    );
+    return [...sameDayLater, ...overnightUpTo1AM];
   };
 
   const formatTimeDisplay = (timeVal: string) => {
@@ -246,7 +237,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
     'Dermatology',
     'Orthopedics',
     'Gynecology & Obstetrics',
-    'ENT (Ear, Nose, Throat)',
+    'ENT',
     'Ophthalmology (Eye)',
     'Dentistry',
     'Neurology',
@@ -528,7 +519,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
         className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full"
       >
         {/* Header */}
-        <div className="bg-gradient-to-r from-teal-500 to-blue-600 text-white p-8 rounded-t-3xl flex items-center justify-between">
+        <div className="bg-teal-600 text-white p-8 rounded-t-3xl flex items-center justify-between">
           <div>
             <h1 className="text-3xl mb-2">Welcome to Smart Clinic!</h1>
             <p className="text-teal-100">Let's set up your clinic profile</p>
@@ -569,7 +560,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                       className={`w-11 h-11 rounded-full flex items-center justify-center transition-all ${currentStep > step.id
                           ? 'bg-green-500 text-white'
                           : currentStep === step.id
-                            ? 'bg-gradient-to-r from-teal-500 to-blue-600 text-white ring-4 ring-teal-200'
+                            ? 'bg-teal-600 text-white ring-4 ring-teal-200'
                             : 'bg-gray-200 text-gray-400'
                         }`}
                     >
@@ -1062,9 +1053,9 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                               : 'border-gray-200 hover:border-gray-300'
                           }`}
                       >
-                        <span className="text-gray-400">
+                        <span className={selectedSpecialties.length > 0 ? 'text-gray-900 font-medium' : 'text-gray-400'}>
                           {selectedSpecialties.length > 0
-                            ? `click to add more...`
+                            ? `${selectedSpecialties.length} ${selectedSpecialties.length === 1 ? 'specialty' : 'specialties'} selected`
                             : 'Select medical services / specialties...'}
                         </span>
                       </button>
@@ -1078,15 +1069,16 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
 
                     {/* Selected Specialties Badges (if any selected) */}
                     {selectedSpecialties.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {selectedSpecialties.map((s) => (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {selectedSpecialties.map((s, idx) => (
                           <span
-                            key={s}
+                            key={`${s}-${idx}`}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-teal-50 text-teal-700 border border-teal-200/60"
                           >
                             <span>{s}</span>
                             <button
                               type="button"
+                              aria-label={`Remove ${s}`}
                               onClick={() => toggleSpecialty(s)}
                               className="text-teal-500 hover:text-teal-800 p-0.5 rounded-full"
                             >
@@ -1094,31 +1086,44 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                             </button>
                           </span>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => updateField('specialties', '')}
+                          className="text-xs text-slate-400 hover:text-rose-600 px-1.5 py-0.5 transition-colors"
+                        >
+                          Clear all
+                        </button>
                       </div>
                     )}
 
-                    {/* Specialties Multi-Select Dropdown Menu (only unselected specialties appear) */}
+                    {/* Specialties Multi-Select Dropdown Menu */}
                     {openDropdown === 'specialties' && (
                       <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl shadow-xl border border-gray-100 max-h-60 overflow-y-auto p-1.5 space-y-0.5">
-                        {availableSpecialtiesList.filter(spec => !selectedSpecialties.includes(spec)).length > 0 ? (
-                          availableSpecialtiesList
-                            .filter(spec => !selectedSpecialties.includes(spec))
-                            .map((spec) => (
-                              <button
-                                key={spec}
-                                type="button"
-                                onClick={() => toggleSpecialty(spec)}
-                                className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition-colors flex items-center justify-between text-gray-700 hover:bg-teal-50 hover:text-teal-700"
-                              >
-                                <span>{spec}</span>
-                                <span className="text-xs text-teal-600 font-medium">+ Add</span>
-                              </button>
-                            ))
-                        ) : (
-                          <div className="p-3 text-center text-xs text-gray-400">
-                            All available specialties have been selected
-                          </div>
-                        )}
+                        {availableSpecialtiesList.map((spec) => {
+                          const isSelected = selectedSpecialties.includes(spec);
+                          return (
+                            <button
+                              key={spec}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => toggleSpecialty(spec)}
+                              className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm transition-colors flex items-center justify-between ${
+                                isSelected
+                                  ? 'bg-teal-50 text-teal-700 font-semibold'
+                                  : 'text-gray-700 hover:bg-gray-50'
+                              }`}
+                            >
+                              <span>{spec}</span>
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                readOnly
+                                tabIndex={-1}
+                                className="w-4 h-4 rounded border-gray-300 text-teal-600 accent-teal-600 pointer-events-none"
+                              />
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                     {errors.specialties && <p className="text-red-500 text-xs mt-1">{errors.specialties}</p>}
@@ -1166,7 +1171,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
                 key="btn-next-step"
                 type="button"
                 onClick={handleNext}
-                className="bg-gradient-to-r from-teal-500 to-blue-600 hover:from-teal-600 hover:to-blue-700 text-white flex items-center gap-2 px-8"
+                className="bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-2 px-8"
               >
                 Next
                 <ArrowRight className="w-4 h-4" />
@@ -1195,7 +1200,7 @@ export function ClinicSetupForm({ onComplete, onLogout }: ClinicSetupFormProps) 
             <motion.div
               initial={{ scaleX: 0 }}
               animate={{ scaleX: currentStep / steps.length }}
-              className="h-full bg-gradient-to-r from-teal-500 to-blue-600 w-full origin-left"
+              className="h-full bg-teal-600 w-full origin-left"
             />
           </div>
         </div>

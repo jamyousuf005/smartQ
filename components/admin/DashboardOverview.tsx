@@ -207,7 +207,7 @@ export function DashboardOverview({ clinicId }: { clinicId?: string }) {
     <div className="space-y-4 text-slate-800 sm:space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#183b37]">Overview</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[#183b37]">Clinic analytics</h1>
           <p className="mt-1 text-sm text-slate-500">{new Date(`${today}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}</p>
         </div>
         <div className="flex items-center gap-2">

@@ -418,6 +418,7 @@ function LiveQueueDisplayInternal() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#183b37]">Live queue tracking</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {format(selectedDate, 'EEEE, MMM d, yyyy')} · {clinicName} — the live floor, all doctors at a glance
           </p>
@@ -435,13 +436,32 @@ function LiveQueueDisplayInternal() {
                 {format(selectedDate, 'MMM d, yyyy')}
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="end">
+            <PopoverContent className="w-auto p-3 rounded-2xl border border-slate-200/80 bg-white shadow-xl" align="end">
               <CalendarComponent
                 mode="single"
                 selected={selectedDate}
                 onSelect={(date) => date && setSelectedDate(date)}
-                className="rounded-md border"
+                disabled={{ before: new Date(new Date().setHours(0, 0, 0, 0)) }}
+                className="p-0"
+                classNames={{
+                  today: 'bg-teal-50 text-[#0d9488] font-semibold rounded-lg',
+                  selected: 'bg-[#0d9488] text-white hover:bg-[#0f766e] hover:text-white focus:bg-[#0d9488] focus:text-white rounded-lg',
+                }}
               />
+              <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-[11px] text-slate-400">
+                  {format(selectedDate, 'EEEE, MMM d')}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedDate(new Date())}
+                  className="h-7 px-2.5 text-xs font-medium text-[#0d9488] hover:text-[#0f766e] hover:bg-teal-50 rounded-lg"
+                >
+                  Today
+                </Button>
+              </div>
             </PopoverContent>
           </Popover>
 

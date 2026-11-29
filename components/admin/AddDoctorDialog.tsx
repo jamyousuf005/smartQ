@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -29,6 +29,25 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
   });
 
   const [selectedDays, setSelectedDays] = useState<string[]>(initialData?.workingDays || []);
+  const [clinicWorkingDays, setClinicWorkingDays] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/clinics')
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active) return;
+        const daysList = json?.data?.workingDays;
+        if (Array.isArray(daysList) && daysList.length > 0) {
+          setClinicWorkingDays(daysList);
+          setSelectedDays((prev) => prev.filter((d) => daysList.includes(d)));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -259,8 +278,18 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
               <Input
                 id="experience"
                 type="number"
+                min={0}
+                step={1}
                 value={formData.experience}
-                onChange={(e) => setFormData({ ...formData, experience: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '' || Number(val) >= 0) {
+                    setFormData({ ...formData, experience: val });
+                  }
+                }}
                 placeholder="10"
                 className={errors.experience ? 'border-red-500' : ''}
               />
@@ -272,8 +301,18 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
               <Input
                 id="fee"
                 type="number"
+                min={0}
+                step={1}
                 value={formData.consultationFee}
-                onChange={(e) => setFormData({ ...formData, consultationFee: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '' || Number(val) >= 0) {
+                    setFormData({ ...formData, consultationFee: val });
+                  }
+                }}
                 placeholder="2000"
                 className={errors.consultationFee ? 'border-red-500' : ''}
               />
@@ -326,8 +365,18 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
               <Input
                 id="maxTokens"
                 type="number"
+                min={1}
+                step={1}
                 value={formData.maxTokensPerDay}
-                onChange={(e) => setFormData({ ...formData, maxTokensPerDay: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '' || Number(val) >= 1) {
+                    setFormData({ ...formData, maxTokensPerDay: val });
+                  }
+                }}
                 placeholder="30"
                 className={errors.maxTokensPerDay ? 'border-red-500' : ''}
               />
@@ -336,23 +385,35 @@ export function AddDoctorDialog({ onClose, onSave, initialData }: AddDoctorDialo
           </div>
 
           <div className="space-y-2">
-            <Label>Working Days *</Label>
+            <div className="flex items-center justify-between">
+              <Label>Working Days *</Label>
+              {clinicWorkingDays && (
+                <span className="text-xs text-gray-400">Only clinic operating days can be selected</span>
+              )}
+            </div>
             <div className="grid grid-cols-7 gap-2">
-              {days.map((day) => (
-                <Button
-                  key={day}
-                  type="button"
-                  variant="outline"
-                  onClick={() => toggleDay(day)}
-                  className={`h-12 rounded-xl text-sm transition-all ${
-                    selectedDays.includes(day)
-                      ? 'bg-teal-600 text-white border-transparent hover:bg-teal-700 hover:text-white'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200 border-transparent'
-                  }`}
-                >
-                  {day}
-                </Button>
-              ))}
+              {days.map((day) => {
+                const isClinicOpen = !clinicWorkingDays || clinicWorkingDays.includes(day);
+                const isSelected = selectedDays.includes(day);
+                return (
+                  <Button
+                    key={day}
+                    type="button"
+                    variant="outline"
+                    disabled={!isClinicOpen}
+                    onClick={() => toggleDay(day)}
+                    className={`h-12 rounded-xl text-sm transition-all ${
+                      !isClinicOpen
+                        ? 'bg-gray-50 text-gray-300 border-gray-100 cursor-not-allowed opacity-60'
+                        : isSelected
+                        ? 'bg-teal-600 text-white border-transparent hover:bg-teal-700 hover:text-white'
+                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200 border-transparent'
+                    }`}
+                  >
+                    {day}
+                  </Button>
+                );
+              })}
             </div>
             {errors.workingDays && <p className="text-red-500 text-xs mt-1">{errors.workingDays}</p>}
           </div>

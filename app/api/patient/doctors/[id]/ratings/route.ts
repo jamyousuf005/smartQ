@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import redis from '@/lib/redis';
 import { captureApiError } from '@/lib/observability/api-error';
+import { getClinicDate } from '@/lib/utils/time';
 
 /**
  * @swagger
@@ -292,7 +293,7 @@ export async function POST(
       // Invalidate Redis cache so Admin Dashboard & Patient APIs immediately see the new rating
       if (redis) {
         try {
-          await redis.del(`doctors:clinic:${clinicId}`);
+          await redis.del(`doctors:clinic:${clinicId}`, `doctors:clinic:${clinicId}:${getClinicDate()}`);
         } catch (cacheErr) {
           captureApiError(cacheErr, '/api/patient/doctors/[id]/ratings/cache', 'POST');
           console.error('Redis cache clear error:', cacheErr);

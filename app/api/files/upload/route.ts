@@ -53,6 +53,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Clinic administrator access required' }, { status: 403 });
     }
 
+    const maxFileBytes = 5 * 1024 * 1024;
+    const maxRequestBytes = maxFileBytes + 64 * 1024; // Allow multipart/form-data boundary & field overhead
+    const contentLengthHeader = request.headers.get('content-length');
+    if (contentLengthHeader !== null) {
+      const contentLength = Number(contentLengthHeader);
+      if (Number.isFinite(contentLength) && contentLength > maxRequestBytes) {
+        return NextResponse.json(
+          { success: false, error: 'Upload payload exceeds the 5 MB limit' },
+          { status: 413 }
+        );
+      }
+    }
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
     const folder = formData.get('folder') || 'doctors';
