@@ -54,3 +54,6 @@ test/
 /ClinicQ_SQE_Testing_Documentation.docx
 /ClinicQ_SQE_Testing_Documentation.pdf
 /ClinicQ_SQE_Documentation/
+
+# AI agent skills lockfile
+skills-lock.json
