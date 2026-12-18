@@ -1,0 +1,277 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Page and fonts ----------
+\usepackage[margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}                 % must load BEFORE newtxmath
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+
+% ---------- Citations, tables, figures ----------
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+
+% ---------- Links (hyperref last) ----------
+\usepackage{xurl}                    % lets long URLs/DOIs break (loads url)
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  citecolor=black,
+  urlcolor=blue,
+  linkcolor=black,
+  pdftitle={SmartQ: A Real-Time Shared Queue and Appointment System for Small Clinics},
+  pdfauthor={Ikram Nabi Jamro, Jam Muhammad Yousif, Abdul Haseeb Memon}
+}
+
+% ---------- Layout tweaks ----------
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\emergencystretch=2em                % avoids overfull lines
+\captionsetup[table]{skip=4pt}
+\captionsetup[figure]{skip=6pt}
+
+% Ragged-right column types for tables (no ugly stretched spacing)
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{SmartQ: A Real-Time Shared Queue and Appointment System\\
+for Small Clinics}
+\author{%
+\begin{tabular}{cc}
+\begin{minipage}[t]{0.43\textwidth}\centering
+Ikram Nabi Jamro\\
+Department of Software Engineering\\
+Mehran University of Engineering \& Technology\\
+Jamshoro, Pakistan\\
+\texttt{ikramjamro1314@gmail.com}
+\end{minipage}
+&
+\begin{minipage}[t]{0.43\textwidth}\centering
+Jam Muhammad Yousuf\\
+Department of Software Engineering\\
+Mehran University of Engineering \& Technology\\
+Jamshoro, Pakistan\\
+\texttt{jamyousif18@gmail.com}
+\end{minipage}
+\\[1.5em]
+\multicolumn{2}{c}{%
+\begin{minipage}[t]{0.55\textwidth}\centering
+Abdul Haseeb Memon\\
+Department of Software Engineering\\
+Mehran University of Engineering \& Technology\\
+Jamshoro, Pakistan\\
+\texttt{a.hmemon3@gmail.com}
+\end{minipage}}
+\end{tabular}%
+}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Small outpatient clinics may need to coordinate booked patients and walk-ins without dedicated queue-management infrastructure. This paper presents SmartQ, a mobile and web system that places online bookings and receptionist-issued walk-in tokens in a shared per-doctor queue. The patient application displays queue position and a rule-based wait estimate; a receptionist dashboard supports queue control and clinic operations. The implementation combines Flutter, Next.js, an Express service, PostgreSQL through Supabase, Socket.IO, Firebase Cloud Messaging, Redis-backed event distribution, and Safepay checkout. Evaluation was limited to software verification: 20 manually executed workflow cases, five documented API flows, and 100 Vitest tests across six files. The unit-level concurrency simulation issued five simultaneous requests in an in-memory lock map for one doctor and date and asserted token numbers 1 through 5 without duplicates. The system was not evaluated in a live clinic, and estimated waits were not compared with observed clinical waits. The evidence therefore supports specified software behavior under the tested conditions, not a reduction in patient waiting time or clinical effectiveness.
+\end{abstract}
+
+\medskip
+\noindent\textbf{Keywords---} outpatient queue management, appointment system, real-time systems, software verification, clinic information systems.
+
+\section{Introduction}
+Outpatient services must coordinate arrivals, service order, and available clinical capacity. In clinics that rely on paper tokens or disconnected booking and walk-in processes, patients may not be able to observe queue progress remotely, while reception staff must answer status questions and reconcile the order of service. Queue design is therefore both an operational issue and an information-access issue. Studies of outpatient services in Pakistan have measured waiting and examined queue-management approaches, including a tertiary clinic study reporting a mean wait near 45 minutes and an optimization study focused on settings without appointment systems \cite{kamran2024,safdar2020}. These findings describe the setting; they do not imply that a digital queue alone will shorten clinical waiting.
+
+Existing digital approaches cover different parts of this workflow. Appointment and health communication services support patient discovery or access, QR registration services digitize arrival, web queue systems expose queue state, and BLE systems can provide location-aware notifications \cite{ittefaq2018,neogi2025,fauzi2025,sinha2022}. Their purposes and infrastructure differ. For a small clinic, a useful system must coordinate the clinic's own queue, including both booked and walk-in patients, and communicate status to patients and staff without requiring dedicated queue hardware. Pakistan's digital-health implementation context also includes constraints around infrastructure, workforce, and validation, which makes a carefully scoped, technically verifiable design relevant \cite{kazi2020}.
+
+We present SmartQ, a mobile and web system for small outpatient clinics. It combines a Flutter patient application, a Next.js receptionist dashboard, an Express queue service, PostgreSQL data and transaction logic, real-time updates, push notifications, and payment holds for clinics that require online fee payment. Patients can request bookings and view their queue state, while receptionists manage doctor queues and enter walk-ins in the same sequence. Its wait estimate is a deterministic function of queue position and a configured average service duration, not a prediction model trained on clinical observations.
+
+This study asks: (RQ1) Does SmartQ support the tested booking, walk-in, and receptionist queue workflows as a shared queue? (RQ2) Do tested controls reject selected unauthorized or cross-clinic operations? (RQ3) Does the simulated in-memory lock-map concurrency check for one doctor and date produce sequential unique token numbers across five simultaneous requests? The last question is intentionally limited to this unit-level simulation and does not imply database transaction concurrency, high-volume performance, or multi-clinic scalability.
+
+The contributions are: (1) an implemented queue workflow that combines online bookings and walk-ins under per-doctor queue control; (2) integration of patient-facing live status and wait estimates with receptionist operations, clinic-scoped database policies, and payment-gated bookings; and (3) a technical verification report separating simulated unit/contract tests, live RLS checks, and manual/API workflows. The paper first describes methods and implementation, reports the test evidence, positions the system relative to related work, and then discusses implications and limitations.
+
+
+\section{Related Work}
+Research on outpatient queues includes analytical studies of patient flow, operational queue interventions, digital registration and tracking systems, and broader digital-health implementation. These strands address related but distinct parts of SmartQ's problem.
+
+Studies in Pakistan have documented outpatient waiting and analyzed queue operation. Kamran et al. measured patient pathways and reported a mean wait of approximately 45 minutes at a tertiary obstetrics and gynecology clinic in Lahore; their improvement suggestions include queue-management changes and token use \cite{kamran2024}. Safdar et al. developed an optimized queue-management approach for patient flow in the absence of appointment systems \cite{safdar2020}. These studies establish the operational relevance of queues, but they do not evaluate SmartQ and should not be read as evidence of its impact. Kazi et al.'s mixed-methods analysis of digital-health interventions in Pakistan discusses implementation constraints, including infrastructure, workforce, and validation challenges \cite{kazi2020}. Such constraints motivate evaluating software behavior carefully and limiting claims about deployment readiness.
+
+Digital health services can address discovery, booking, or registration without necessarily exposing a patient's live place in a clinic's service queue. Ittefaq and Iqbal studied MARHAM as a social and mobile health communication platform in Pakistan \cite{ittefaq2018}. India's Scan and Share service uses QR-assisted registration for outpatient departments and has been adopted across many facilities \cite{neogi2025}. Those services demonstrate digital access or registration functions; the reported literature does not establish that they implement SmartQ's exact small-clinic workflow or shared live queue. QKlinik describes QR-based queue-number reservation and live status for outpatient clinics; its published evaluation includes simulated user assessment rather than deployment in a real clinical setting \cite{fauzi2025}. Bluetooth Low Energy (BLE) proposals combine queue information with proximity or location sensing, as in the IoT-aware waiting-time system by Alabduljabbar \cite{sinha2022}. Their infrastructure assumptions differ from SmartQ's phone-and-browser operating model.
+
+Table~\ref{tab:related} compares reported scope rather than asserting feature absence: ``not established in cited source'' means only that the cited work, as reviewed here, does not establish the particular feature. Commercial product features are omitted because those claims require current product documentation and are not necessary to frame the research gap.
+
+\begin{table}[!htbp]
+\centering
+\caption{Positioning of SmartQ against selected related work}
+\label{tab:related}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{L{0.2\linewidth}YYY}
+\toprule
+Work & Main focus & Live clinic queue & Evaluation context \\
+\midrule
+Kamran et al. \cite{kamran2024} & Waiting-time measurement in a Pakistan outpatient clinic & Not a software queue system & Observational pathway analysis \\
+Safdar et al. \cite{safdar2020} & Queue optimization without appointments & Analytical management model & Queue analysis \\
+Scan and Share \cite{neogi2025} & QR-enabled outpatient registration & Registration token workflow & Large-scale service report \\
+QKlinik \cite{fauzi2025} & Web queue reservation and status & Yes, as described by authors & Simulated users / system tests \\
+Alabduljabbar \cite{sinha2022} & BLE-based waiting-time management & Yes, with location hardware & System design and evaluation \\
+SmartQ & Shared patient booking and receptionist walk-in queue & Yes; patient position and estimate & Internal software verification; no clinic deployment \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+SmartQ's contribution is therefore an integrated artifact and its bounded technical verification: patient booking and walk-in entry are reconciled in one clinic queue, with a patient-facing live view, receptionist controls, and clinic-scoped backend rules. This paper does not claim that no prior system combines these features. The evidence supports a comparison of the specific documented systems and workflows, not a universal novelty claim.
+
+The comparison also illustrates why the evaluation dimensions should remain separate. A queue may make order visible without changing the underlying service capacity; registration digitization may shorten administrative steps without estimating time until consultation; and location-aware alerts may require installed beacons. SmartQ combines queue visibility and operations in a shared application workflow, but the current evaluation only tests its software functions. It does not compare feature sets under a common benchmark or demonstrate that any one architecture is less costly in practice. The absence of physical queue hardware in the design is an implementation characteristic, not a measured cost-effectiveness result.
+
+
+\section{Methodology}
+\subsection{Research design and questions}
+We conducted a design-and-technical-verification study of SmartQ, a software system for managing the outpatient queue of a small clinic. The evaluated artifact comprises a patient-facing Android application, a receptionist dashboard, backend services, a PostgreSQL data layer, and integrations for live events, push notifications, and payment. No human-participant study or live-clinic deployment was conducted. Manual workflows were exercised by the project team, and automated checks used simulated data, mocked integrations, and a live Supabase configuration for selected non-destructive security checks.
+
+The evaluation addresses three questions. RQ1 asks whether the implemented system supports patient booking, receptionist-issued walk-ins, and queue operations as a shared queue in the tested workflows. RQ2 asks whether the tested database and application controls reject selected cross-clinic, unauthorized, and tampered operations. RQ3 asks whether the five-request in-memory lock-map simulation for one doctor-date queue produces sequential unique token numbers without duplicates. These questions concern tested behavior, not general availability, usability, or deployment performance.
+
+\subsection{System requirements and queue model}
+SmartQ targets two operational roles. Patients use an Android application to find clinics and doctors, request a booking, view their queue state, cancel or rejoin after being skipped, receive notifications, and review completed visits. A receptionist uses a browser-based dashboard to configure doctors and schedules, approve bookings when required, issue walk-in tokens, advance or pause queues, skip or close a queue, and view summary statistics. Walk-in patients do not require application accounts; the receptionist enters their details. The patient queue view reports the currently served number, the patient's own token and count ahead, together with an estimated wait. The thesis describes push alerts when one patient is ahead and when the patient's turn arrives. A skipped patient may rejoin at the end of the line, so the order is updated rather than silently restoring the earlier position. These behaviors are part of the operational model, but the reported tests do not measure notification delivery rate or patient response to an alert.
+
+The core queue key is a doctor and service date (with shift handling in the payment-capacity path). Confirmed online bookings and receptionist-issued walk-ins are represented as tokens in a common ordered list. A booking that requires payment first reserves capacity through a temporary hold; the token is created only after payment confirmation. The configured default hold duration is five minutes, can be changed using \texttt{PAYMENT\_HOLD\_MINUTES}, and is clipped at shift end. Queue operations include starting, advancing, skipping, pausing, resuming, and closing. The system stores queue and payment state in PostgreSQL and uses clinic-scoped authorization checks and Row Level Security (RLS) to restrict tenant data. Role checks and database policies serve different layers: application routes validate the caller and requested operation, while RLS constrains database access under the active database role. The verification described here checks selected policy and route conditions; it is not a formal security audit or proof that every possible identifier-based attack is blocked.
+
+\subsection{Architecture and implementation}
+The patient client is implemented in Flutter for Android. The receptionist web client uses Next.js and React. Node.js with Express provides server routes and queue operations; PostgreSQL functions and transactions carry out atomic allocation and capacity checks. Supabase supplies PostgreSQL, authentication, storage, and RLS. Socket.IO sends queue changes to room-scoped clients, and Firebase Cloud Messaging (FCM) delivers push notifications when the application is not foregrounded. Redis with the Socket.IO Redis adapter supports event distribution across backend instances in the repository's current implementation. Safepay provides checkout and payment status integration. The repository documents the code layout and test entry points \cite{repo}. The system's functional components and trust boundaries are summarized in Fig.~\ref{fig:architecture}. Clients request state changes from the API rather than assigning token numbers locally. The server and database determine authoritative queue and payment state, while Socket.IO carries changes to subscribed clients. FCM is a separate notification route intended to alert patients when relevant queue events occur; push delivery is best-effort. Thus, the live queue state and a push message have different roles: the latter informs the patient, while persisted queue state remains the operational record.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, align=center, inner sep=4pt, text width=0.38\linewidth, minimum height=8mm},
+  wide/.style={draw, align=center, inner sep=4pt, text width=0.80\linewidth, minimum height=8mm},
+  arr/.style={-{Stealth[length=2.4mm]}, thick}
+]
+% Row 1: clients
+\node[box] (patient) at (-0.23\linewidth,0)  {Patient Android app (Flutter)};
+\node[box] (recep)   at ( 0.23\linewidth,0)  {Receptionist dashboard (Next.js/React)};
+% Row 2: API / real-time
+\node[wide] (api) at (0,-2.4) {Express API and queue service (Node.js) $\longleftrightarrow$ Socket.IO rooms / Redis adapter};
+% Row 3: database
+\node[wide] (db)  at (0,-4.6) {Supabase PostgreSQL (tokens, holds, schedules, RLS)};
+% Row 4: external services
+\node[box] (pay) at (-0.23\linewidth,-6.6) {Safepay checkout/webhooks};
+\node[box] (fcm) at ( 0.23\linewidth,-6.6) {Database event / FCM notification path};
+% Arrows
+\draw[arr] (patient.south) -- (patient.south |- api.north);
+\draw[arr] (recep.south)   -- (recep.south |- api.north);
+\node[font=\scriptsize, fill=white, inner sep=1pt] at (0,-1.2) {HTTPS / authenticated requests};
+\draw[arr] (api.south) -- (db.north) node[midway, right=2mm, font=\scriptsize] {transactional RPCs};
+\end{tikzpicture}
+\caption{SmartQ component-level architecture. The diagram shows logical interactions reported for the implementation; it is not a deployment topology or a measured performance result.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Queue allocation and wait estimation}
+The queue service assigns token numbers using a controlled database operation. In the database-backed paths, transaction-level advisory locks in PostgreSQL serialize operations sharing the relevant doctor and date. The service validates availability and capacity before returning a token. Payment-backed bookings first create a time-limited slot hold, then validate the payment event and payment state before token creation. Webhook handling verifies the Safepay HMAC-SHA512 signature and re-reads payment state through the Reporter API; duplicate or stale events are checked against the tracker state to avoid repeated confirmation.
+
+For a patient token, the displayed queue estimate is based on the number of waiting tokens ahead and the doctor's configured average service duration. If no duration is set, the queue estimate uses a default of 15 minutes per patient. In symbols,
+\begin{equation}
+  \widehat{W}_{q}=N_{\mathrm{ahead}}\,\bar{s},
+  \label{eq:queueeta}
+\end{equation}
+where $\widehat{W}_{q}$ is the estimated wait in minutes, $N_{\mathrm{ahead}}$ is the number of waiting tokens ahead, and $\bar{s}$ is the configured average service duration in minutes. The displayed estimate is masked while a queue is paused and is recalculated when operation resumes. Payment-capacity evaluation uses a related but distinct estimate that sums service durations for queued work, remaining service time for an in-progress token (with a one-minute minimum), and reserved minutes for active slot holds. The dashboard aggregate ``average waiting time'' is another distinct statistic, calculated as the number waiting today multiplied by a clinic average consultation duration and rounded. None of these estimates was empirically validated against observed consultations.
+
+\subsection{Evaluation environment and procedures}
+\label{sec:evalenv}
+The supplied software environment records Node.js 22.13.1, TypeScript 5.x, Vitest 5.0.5, Next.js 16.4.5, React 19.2.3, Express 5.2.1, Supabase JavaScript client 2.112.0, Socket.IO 4.8.3, ioredis 6.0.0, Safepay Node SDK 0.3.7, and Zod 4.x. Package ranges are reported as supplied; exact resolved dependency versions should be tied to a commit and lockfile before publication. The Vitest suite uses a jsdom environment. Payment tests use mocked database/RPC and Safepay SDK behavior. The live RLS suite uses anon and service-role clients for non-destructive reads and intentionally rejected anonymous inserts, and skips when required environment variables are absent.
+
+The payment tests cover the boundary between provider callbacks and local state. The mocked 19-test payment suite checks webhook signatures, payment-tracker persistence before checkout, the five-minute hold default, Reporter API state re-fetch, amount-mismatch handling, duplicate webhook idempotency, a payment alert event, and scheduled payment jobs. These contract checks exercise how the server should respond to provider states and errors, but the Safepay environment is sandbox and the database/provider calls are mocked in this suite. The 11 capacity-schema tests validate accepted and rejected hold/service-duration inputs; they do not constitute a clinical scheduling analysis. This distinction is maintained throughout the results: contract and validation tests are reported as software checks rather than transactions from real patient payments.
+
+The manual checklist in the thesis covers registration, login, booking and live queue, and receptionist operations. Five API flows check walk-in issuance, token listing, calling the next patient, reading clinic statistics, and cancellation. The 18-minute average wait shown in one API response is deterministic example output, not an observation from a clinic. No load benchmark, multi-clinic stress test, wait-estimate accuracy study, external usability study, or human-subject protocol was conducted. The reported 100-test Vitest result comes from a single verification run at commit 613e90c, executed as \texttt{npx vitest run} with environment variables loaded from \texttt{.env.local} through \texttt{vitest.setup.ts}. The run used Windows 11 Pro (build 10.0.26300, x64) on an 11th Gen Intel Core i7-1165G7 processor (8 logical cores) with 11.65 GB of RAM, Node.js 22.13.1, and Vitest 5.0.5 with the jsdom environment. It started at 20:36:43 and reported six test files passed (6/6) and 100 tests passed (100/100) in 11.16 seconds; Vitest's phase breakdown attributed 62\% of this duration to environment, 16\% to setup, 15\% to tests, 5\% to import, 1\% to transform, and 1\% to worker. The run was not repeated.
+
+
+\section{Results}
+\subsection{Manual workflows and API behavior}
+The thesis reports 20 manual cases, five each for registration, login, patient booking/live tracking, and receptionist dashboard operations; all are marked as passed. The cases cover successful and invalid registration/login, booking with available capacity, rejection after the daily limit, viewing queue state, cancellation, rating a completed visit, issuing a walk-in token, calling the next patient, skipping, pausing/resuming, and viewing statistics. These were internal software checks by the project team, not tests with representative clinic staff or patients.
+
+Five API flows were documented in Postman. The walk-in request returned HTTP 201 and a token in waiting state. The live-token read returned HTTP 200 and included online and walk-in entries in the doctor's list. The queue-control request returned HTTP 200 and marked the specified next token as being served. Statistics and cancellation requests returned HTTP 200; cancellation changed the token state to cancelled. The statistics response was an example response, including an 18-minute average wait, and is not treated here as measured clinic data.
+
+\subsection{Automated verification}
+Table~\ref{tab:vitest} summarizes the supplied Vitest breakdown. The reported suite result is six test files and 100 passing tests with no failures, completing in 11.16 seconds in a single run at commit 613e90c on the environment described in Section~\ref{sec:evalenv}. Two files use simulated/unit-level checks; one suite performs conditional live Supabase checks; and three payment-related suites test mocked contracts, schemas, or reporting logic. The five-request in-memory lock-map test asserts allocation sequence $[1,2,3,4,5]$ and no duplicate number. Because that test simulates a lock map in JavaScript memory, it is not a real PostgreSQL concurrency test and does not execute concurrent transactions against the database.
+
+\begin{table}[!htbp]
+\centering
+\caption{Vitest suite composition and reported outcome}
+\label{tab:vitest}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{L{0.43\linewidth}rY}
+\toprule
+Test file & Count & Coverage and evidence type \\
+\midrule
+\texttt{security-and-queue.test.ts} & 43 & Mocked/unit checks: tenancy, IDOR, dates, queue rules, simulated counter uniqueness, statistics and ETA \\
+\texttt{database-and-security.test.ts} & 15 & Simulated checks: role/RLS logic, token invariants, ratings, leave dates, in-memory lock-map simulation \\
+\texttt{database-live-rls.test.ts} & 8 & Conditional live Supabase reads and rejected anonymous writes \\
+\texttt{payments.test.ts} & 19 & Mocked payment/webhook contracts, five-minute hold default, idempotency and alert behavior \\
+\texttt{payment-capacity.test.ts} & 11 & Schema validation for hold and service-duration inputs \\
+\texttt{payment-stats.test.ts} & 4 & Revenue date boundaries, exclusions, and pagination \\
+\midrule
+Total & 100 & Six files; reported 100/100 passing; 11.16 seconds \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The live RLS checks are described as eight checks: reads across seven tables using anon and service-role clients and intentionally rejected anonymous inserts using a dummy UUID. The checks are non-destructive and auto-skip without environment variables. The recorded run reports that the live database checks passed as part of the 100/100 suite. This result does not establish the absence of all authorization defects; it covers the tested tables and operations only. The distinction between simulated tests and live checks matters for interpreting the 100-test aggregate: it combines checks with different execution targets and different dependence on external configuration. Accordingly, the paper reports the components and conditions rather than treating the total count as a single measure of system quality.
+
+\begin{table}[!htbp]
+\centering
+\caption{Evidence by evaluation question}
+\label{tab:rqresults}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{L{0.13\linewidth}YY}
+\toprule
+Question & Observed evidence & Supported conclusion \\
+\midrule
+RQ1 & 20 manual cases; five API flows; shared listing of online and walk-in tokens & The documented functional flows passed in the reported checks \\
+RQ2 & Simulated tenant/security tests and eight conditional live RLS checks & Selected unauthorized and cross-tenant operations were rejected in the tested cases \\
+RQ3 & Five-request in-memory lock-map simulation for one doctor-date queue & Sequential unique allocation ($[1,2,3,4,5]$) held in the simulated lock map; real database transaction concurrency was not evaluated in this suite \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+\section{Discussion and Conclusion}
+The reported checks show that SmartQ's principal software paths behaved according to their specified cases. Manual tests and API flows covered both entry routes to the queue, while automated checks addressed selected role, tenant, payment, capacity, and reporting rules. In the Vitest suite, concurrency was evaluated only via the five-request in-memory lock-map simulation, which verifies sequential allocation logic in JavaScript rather than concurrent PostgreSQL transactions, throughput, or latency under sustained demand.
+
+The architecture joins patient and receptionist views around shared queue state. This supports the operational goal of making queue progress visible outside the waiting room and presenting one ordered list to staff. However, no external users or clinics assessed whether the interfaces fit actual work practices, whether patients act on notifications as intended, or whether queue visibility changes attendance patterns. The implementation should therefore be understood as a verified prototype/system artifact, rather than an evaluated service intervention.
+
+The evaluation strategy mixes several levels of evidence. Manual tests provide end-to-end confirmation of selected screens and workflows, but depend on tester judgment and are not reported with independent raters. API checks isolate server responses from user-interface behavior, but the five described requests are examples rather than a comprehensive endpoint coverage report. Unit tests allow repeated checks of business rules but some use mocks or in-memory models that do not reproduce database locking behavior. The live Supabase checks address selected deployed policies. Treating these categories separately makes the evidence more informative than a single pass count, while also showing why no single layer substitutes for a field study or load test.
+
+Wait estimates require particular care in interpretation. Equation~\eqref{eq:queueeta} uses queue position and an administrator-configured average service duration, defaulting to 15 minutes when unset. The hold-capacity estimate additionally accounts for active holds and remaining service time, while the dashboard's aggregate waiting figure uses a separate simple calculation. These quantities answer different operational questions and were not calibrated or compared with observed consultation data. Variability in service duration, pauses, late arrivals, priority cases, and interruptions may cause actual waits to differ; evaluating estimate error requires observed arrival, service, and wait-time data from a clinical study, which was outside the scope of this verification.
+
+The evaluation has several limitations. First, manual verification was performed internally by the project team, not representative patients or receptionists, and no human-participant study or live clinic deployment occurred. Second, the Vitest suite combines mocks, simulated lock behavior, and conditional live RLS checks; a pass result applies to each test's scope and assumptions. Third, multi-clinic high-volume load and stress benchmarking and live PostgreSQL transaction concurrency benchmarking were not performed in the reported evaluation. Fourth, the system depends on internet connectivity and third-party authentication, messaging, and payment services; push delivery is best-effort, and payment verification used Safepay sandbox rather than production transactions. Fifth, wait-estimate accuracy, usability, accessibility, and actual effects on waiting-room occupancy were not measured. These limitations threaten external validity and restrict the conclusions to software behavior in the reported environments.
+
+There is also a construct-validity limit in the term ``average waiting time.'' The dashboard figure is a deterministic product of the current waiting count and a clinic-average duration, not an empirical average over completed visits. Likewise, the position-based patient estimate assumes that the configured service duration is an adequate proxy for future work ahead. Reporting these values as estimates or dashboard aggregates is appropriate; interpreting them as observed clinic waiting-time outcomes is not. A subsequent evaluation should define whether the target is time until service begins, total time in the clinic, or time until a notification-triggered arrival, because those outcomes are not interchangeable.
+
+Future evaluation should first publish a pinned source revision, environment manifest, repeatable test commands, and raw logs. The next technical step is controlled load testing and database transaction concurrency testing across multiple clinics, with offered load, queue sizes, throughput, latency percentiles, and error rates reported alongside token uniqueness and capacity invariants. A field study would then be needed to compare estimated with observed waits and to assess workflow fit, patient experience, and waiting-room occupancy under an approved study protocol. Payment production readiness and failure recovery also require evaluation beyond sandbox contracts.
+
+A prospective clinic evaluation should define the unit of analysis and queue events before data collection. For wait-time validation, timestamps would be needed for token creation, service start, pause intervals, and completion, together with an explicit rule for handling cancellations, skipped patients, and no-shows. Error could then be summarized using a preselected metric and stratified by queue length or service duration rather than relying on a single average. For workflow evaluation, participant recruitment and task procedures should include both patients and reception staff, since their goals and interaction patterns differ. These are recommendations for future study design; no such observations or participant feedback are available in the present work.
+
+In conclusion, SmartQ implements a shared booking and walk-in queue with a patient mobile interface and receptionist dashboard. In the reported tests, the principal manual and API workflows passed, the 100-test Vitest suite passed, and the five-request in-memory lock-map simulation produced unique sequential tokens. The work establishes tested software behavior for these scenarios. It does not establish clinical effectiveness, reduced waiting time, or high-volume scalability; these remain empirical questions for future work.
+
+\section*{AI-use disclosure}
+Generative AI tools were used to assist with language organization and manuscript drafting. The authors independently reviewed and verified the final manuscript, its claims, and references and take responsibility for its content.
+
+\begin{thebibliography}{00}
+\bibitem{kamran2024} S. Kamran, S. Imami, S. Jabeen, A. Farooq, S. Zafar, and F. U. Qureshi, ``A comprehensive analysis of wait times in ambulatory obstetrics and gynecology clinic at a tertiary care hospital in Pakistan,'' \emph{Cureus}, vol. 16, no. 9, Art. no. e69442, 2024, doi: 10.7759/cureus.69442.
+\bibitem{safdar2020} K. Safdar, A. Emrouznejad, and P. K. Dey, ``An optimized queue management system to improve patient flow in the absence of appointment system,'' \emph{International Journal of Health Care Quality Assurance}, vol. 33, nos. 7--8, pp. 477--494, 2020, doi: 10.1108/IJHCQA-03-2020-0052.
+\bibitem{ittefaq2018} M. Ittefaq and A. Iqbal, ``Digitization of the health sector in Pakistan: Challenges and opportunities to online health communication: A case study of MARHAM social and mobile media,'' \emph{Digital Health}, vol. 4, pp. 1--13, 2018, doi: 10.1177/2055207618789281.
+\bibitem{neogi2025} S. B. Neogi, V. Pagaria, S. Dutta, N. Bele, P. Yadav, and R. Samtani, ``Scan and share to register outpatients, India,'' \emph{Bulletin of the World Health Organization}, vol. 103, no. 2, pp. 164--169, 2025, doi: 10.2471/BLT.24.292828.
+\bibitem{fauzi2025} N. A. M. Fauzi and N. H. S. Suhaimi, ``Design and evaluation of QKlinik: A web-based queue management system for outpatient clinics,'' \emph{International Journal of Software Engineering and Computer Systems}, vol. 11, no. 2, pp. 147--159, 2025, doi: 10.15282/ijsecs.11.2.2025.12.0144.
+\bibitem{sinha2022} R. Alabduljabbar, ``An IoT-aware system for managing patients' waiting time using Bluetooth Low-Energy technology,'' \emph{Computer Systems Science and Engineering}, vol. 40, no. 1, pp. 1--16, 2022, doi: 10.32604/csse.2022.018102.
+\bibitem{kazi2020} A. M. Kazi \emph{et al.}, ``Current challenges of digital health interventions in Pakistan: Mixed methods analysis,'' \emph{Journal of Medical Internet Research}, vol. 22, no. 9, Art. no. e21691, 2020, doi: 10.2196/21691.
+\bibitem{repo} J. M. Yousif, ``SmartQ (ClinicQ): real-time clinic queue and appointment management system,'' GitHub repository, commit 613e90c. [Online]. Available: \url{https://github.com/jamyousuf005/smartQ/tree/613e90c326e831c43f8dbeeb0c89103106da95f9}. Accessed: Dec. 18, 2026.
+\end{thebibliography}
+
+\end{document}

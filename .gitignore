@@ -44,7 +44,8 @@ next-env.d.ts
 supabase/.temp/
 
 # documents
-/docs/
+/docs/*
+!/docs/test-results/
 ClinicQ_System_Specification_v5.pdf
 
 # SQE Documentation deliverables
