@@ -1,7 +1,149 @@
-# Vitest Verification Run Log
-# Commit: 613e90c
-# Environment: Windows 11 Pro (build 10.0.26300, x64), Intel Core i7-1165G7 (8 logical cores), 11.65 GB RAM, Node.js v22.13.1, Vitest 5.0.5 (jsdom)
-# Result: 6/6 test files passed, 100/100 tests passed in 11.16s
+D:\smart-Q\clerk-nextjs>npx vitest run --reporter=verbose
+
+ RUN  v5.0.5 D:/smart-Q/clerk-nextjs
+
+stdout | backend/tests/payment-capacity.test.ts
+◇ injected env (22) from .env.local // tip: ⌘ suppress logs { quiet: true }
+
+stdout | test/database-and-security.test.ts
+◇ injected env (22) from .env.local // tip: ◈ encrypted .env [www.dotenvx.com]
+
+stdout | backend/tests/payment-stats.test.ts
+◇ injected env (22) from .env.local // tip: ⌘ suppress logs { quiet: true }
+
+stdout | test/database-live-rls.test.ts
+◇ injected env (22) from .env.local // tip: ⌘ enable debugging { debug: true }
+
+stdout | test/security-and-queue.test.ts
+◇ injected env (22) from .env.local // tip: ⌘ suppress logs { quiet: true }
+
+stdout | backend/tests/payments.test.ts
+◇ injected env (22) from .env.local // tip: ⌘ override existing { override: true }
+
+ ✓ test/database-and-security.test.ts > 1. Profiles & Role Escalation Defense > rejects client/authenticated attempts to elevate role or alter clinic_id 2ms
+ ✓ test/database-and-security.test.ts > 1. Profiles & Role Escalation Defense > restricts profile visibility under RLS: user sees self, admin sees user_metadata 0ms
+ ✓ test/database-and-security.test.ts > 2. Multi-Tenant Clinic & Doctor Management RLS > permits clinic owner or matching clinic admin to modify doctors 0ms
+ ✓ test/database-and-security.test.ts > 2. Multi-Tenant Clinic & Doctor Management RLS > prevents cross-clinic admin tampering (Tenant Isolation) 0ms
+ ✓ test/database-and-security.test.ts > 2. Multi-Tenant Clinic & Doctor Management RLS > blocks patients from modifying doctor records 0ms
+ ✓ test/database-and-security.test.ts > 3. Token & Appointment Security Invariants > enforces appointment_date and valid status check constraint in book_token SP 0ms
+ ✓ test/database-and-security.test.ts > 3. Token & Appointment Security Invariants > enforces advance booking limit window (advance_booking_days) 1ms
+ ✓ test/database-and-security.test.ts > 3. Token & Appointment Security Invariants > enforces patient maximum active future tokens limit 0ms
+ ✓ test/database-and-security.test.ts > 3. Token & Appointment Security Invariants > guarantees unique token number per doctor per date 1ms
+ ✓ test/database-and-security.test.ts > 4. Token Access RLS Policies (IDOR Prevention) > allows patients to see only their own tokens 0ms
+ ✓ test/database-and-security.test.ts > 4. Token Access RLS Policies (IDOR Prevention) > allows clinic admin to view all tokens within their clinic, but not other clinics 0ms
+ ✓ test/database-and-security.test.ts > 5. Ratings Security & Integrity (Anti-Tampering & Anti-Spam) > prevents rating update from repointing doctor_id or clinic_id (Migration 0010) 1ms
+ ✓ test/database-and-security.test.ts > 5. Ratings Security & Integrity (Anti-Tampering & Anti-Spam) > enforces one rating per patient per doctor constraint 0ms
+ ✓ test/database-and-security.test.ts > 6. Clinic Leaves & Scheduled Outages Validation > blocks token bookings falling on active clinic leave dates 0ms
+ ✓ test/database-and-security.test.ts > 7. Concurrency & pg_advisory_xact_lock Simulation > serializes concurrent token creations for doctor & date 71ms
+ ✓ test/security-and-queue.test.ts > Doctor Availability and Tenant Isolation > blocks non-admin users from changing availability 2ms
+ ✓ test/security-and-queue.test.ts > Doctor Availability and Tenant Isolation > blocks admin if target doctor belongs to another clinic (Tenant Isolation) 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Availability and Tenant Isolation > allows admin if target doctor belongs to admin clinic 0ms
+ ✓ test/security-and-queue.test.ts > Patient Booking Clinic Validation > rejects booking when client-supplied clinicId conflicts with doctor.clinic_id 0ms
+ ✓ test/security-and-queue.test.ts > Patient Booking Clinic Validation > resolves actual clinic ID from doctor record as authoritative source of truth 0ms
+ ✓ test/security-and-queue.test.ts > Real-time Token Room Updates > does not emit to token:undefined when currentToken or updatedToken id is missing 1ms
+ ✓ test/security-and-queue.test.ts > Real-time Token Room Updates > emits to the correct token room when id is present 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Rating Security Checks > disallows rating without authenticated session (rejecting client userId fallback) 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Rating Security Checks > verifies that doctor belongs to the specified clinic before submitting rating 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Rating Security Checks > rejects ratings if patient has no completed visit with the doctor 0ms
+ ✓ test/security-and-queue.test.ts > Admin Token List Tenant Scoping > always enforces clinic_id in query even when doctorId is provided 0ms
+ ✓ test/security-and-queue.test.ts > validateBookingDate past date enforcement > strictly rejects yesterday or any past calendar date 0ms
+ ✓ test/security-and-queue.test.ts > validateBookingDate past date enforcement > accepts today and valid future dates 0ms
+ ✓ test/security-and-queue.test.ts > validateBookingDate past date enforcement > rejects dates exceeding the max advance limit 0ms
+ ✓ test/security-and-queue.test.ts > Atomic Token Generation and Rollback > rolls back token counter when doctor daily cap is reached 0ms
+ ✓ test/security-and-queue.test.ts > Atomic Token Generation and Rollback > guarantees unique tokens under concurrent allocations using set simulation 1ms
+ ✓ test/security-and-queue.test.ts > Doctor Availability & Queue Paused Booking Policy > blocks same-day booking when doctor is temporarily unavailable 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Availability & Queue Paused Booking Policy > blocks same-day booking when queue is paused 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Availability & Queue Paused Booking Policy > always allows advance future booking even if doctor is currently unavailable or paused today 0ms
+ ✓ test/security-and-queue.test.ts > Token Detail IDOR & Admin Clinic Scoping > allows the patient who owns the token to access token details 0ms
+ ✓ test/security-and-queue.test.ts > Token Detail IDOR & Admin Clinic Scoping > blocks another patient from viewing someone elses token (IDOR blocked) 0ms
+ ✓ test/security-and-queue.test.ts > Token Detail IDOR & Admin Clinic Scoping > allows clinic admin to view tokens belonging to their clinic 0ms
+ ✓ test/security-and-queue.test.ts > Token Detail IDOR & Admin Clinic Scoping > blocks admin from another clinic from viewing token (Cross-tenant IDOR blocked) 0ms
+ ✓ test/security-and-queue.test.ts > Token Detail IDOR & Admin Clinic Scoping > blocks unconfigured admin without clinic_id from fetching full database 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Management RLS Policy Evaluation > allows original clinic creator/owner to manage doctor 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Management RLS Policy Evaluation > allows staff admin assigned to the clinic to manage doctor 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Management RLS Policy Evaluation > blocks patients from modifying doctor 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Management RLS Policy Evaluation > blocks admins from foreign clinics from modifying doctor 0ms
+ ✓ test/security-and-queue.test.ts > Walk-in Auto-Serve & Precise Next-Patient Completion > auto-starts walk-in token when doctor is on shift, idle, and zero waiting patients 0ms
+ ✓ test/security-and-queue.test.ts > Walk-in Auto-Serve & Precise Next-Patient Completion > does NOT auto-serve if current time is outside the doctor shift hours (e.g. 12:57 PM for 10 PM shift) 0ms
+ ✓ test/security-and-queue.test.ts > Walk-in Auto-Serve & Precise Next-Patient Completion > keeps walk-in in waiting status if doctor already has an active patient 0ms
+ ✓ test/security-and-queue.test.ts > Walk-in Auto-Serve & Precise Next-Patient Completion > keeps walk-in in waiting status if other patients are already waiting ahead 0ms
+ ✓ test/security-and-queue.test.ts > Walk-in Auto-Serve & Precise Next-Patient Completion > keeps future walk-in in waiting status 0ms
+ ✓ test/security-and-queue.test.ts > Walk-in Auto-Serve & Precise Next-Patient Completion > next-patient targets only the active current_token_id instead of bulk completion 0ms
+ ✓ test/security-and-queue.test.ts > Available Dates & Admin Stats Accuracy > excludes cancelled tokens from counting against the daily cap 0ms
+ ✓ test/security-and-queue.test.ts > Available Dates & Admin Stats Accuracy > calculates average waiting time based on actual queue depth rather than raw consultation length 0ms
+ ✓ test/security-and-queue.test.ts > Available Dates & Admin Stats Accuracy > enforces private cache control for admin clinic stats 0ms
+ ✓ test/security-and-queue.test.ts > Doctor Working Day and Availability Rule > marks doctor as unavailable if today is not in their working days 73ms
+ ✓ test/security-and-queue.test.ts > Doctor Working Day and Availability Rule > marks doctor as available if today is their working day and is_available is true 1ms
+ ✓ test/security-and-queue.test.ts > Doctor Working Day and Availability Rule > marks doctor as unavailable if receptionist toggled is_available to false even on a working day 1ms
+ ✓ test/security-and-queue.test.ts > Shift End Consultation Wrap-Up > allows completing an active consultation even after doctor shift time has passed 0ms
+ ✓ test/security-and-queue.test.ts > Shift End Consultation Wrap-Up > blocks pulling in a brand new waiting patient if shift has ended 0ms
+ ✓ test/security-and-queue.test.ts > Shift End Consultation Wrap-Up > blocks starting queue if shift has ended 0ms
+ ✓ backend/tests/payment-stats.test.ts > Payment reporting > uses Karachi dates and actual receipts for both totals and doctor revenue 44ms
+ ✓ backend/tests/payment-stats.test.ts > Payment reporting > excludes unconfirmed money and counts manual-refund decisions on the resolution date 1ms
+ ✓ backend/tests/payment-stats.test.ts > Payment reporting > loads over 1,000 rows without truncating a busy clinic 4ms
+ ✓ backend/tests/payment-stats.test.ts > Payment reporting > fails visibly on a page error instead of returning partial financial totals 1ms
+stderr | test/database-live-rls.test.ts > Live Supabase Database & Security Verification
+GoTrueClient@sb-oxknlyibxncdusxqrkpw-auth-token:1 (2.112.0) 2026-12-18T15:36:49.612Z Multiple GoTrueClient instances detected in the same browser context. It is not an error, but this should be avoided as it may produce undefined behavior when used concurrently under the same storage key.
+
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs > books by doctor/date and discards client-selected time, duration, amount and patient identity 5ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs > requires a real date without requiring a chosen appointment time 1ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs > accepts a doctor-specific ETA of 7 minutes 1ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs >
+ accepts a doctor-specific ETA of 10 minutes 0ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs >
+ accepts a doctor-specific ETA of 20 minutes 0ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs >
+ accepts a doctor-specific ETA of 30 minutes 0ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs >
+ rejects an invalid doctor ETA (0) 1ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs >
+ rejects an invalid doctor ETA (-1) 1ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs >
+ rejects an invalid doctor ETA (1.5) 1ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs >
+ rejects an invalid doctor ETA () 0ms
+ ✓ backend/tests/payment-capacity.test.ts > ETA capacity inputs >
+ rejects an invalid doctor ETA (invalid) 0ms
+stdout | backend/tests/payments.test.ts > Safepay signature and SDK contract > uses integer rupees from the hold, stores the tracker before passport/URL, and uses actual SDK methods
+Safepay sandbox SDK contract {
+  sessionDataKeys: [ 'tracker' ],
+  trackerKeys: [ 'token' ],
+  trackerPath: 'data.tracker.token',
+  passportPath: 'data',
+  checkout: {
+    type: 'string',
+    origin: 'https://sandbox.api.getsafepay.com',
+    path: '/embedded/'
+  }
+}
+
+ ✓ backend/tests/payments.test.ts > Safepay signature and SDK contract > returns queue capacity and an automatic ETA without exposing a fixed-time grid 32ms
+ ✓ backend/tests/payments.test.ts > Safepay signature and SDK contract > uses the existing active overnight shift date for a today capacity request 8ms
+ ✓ backend/tests/payments.test.ts > Safepay signature and SDK contract > wrong-signature webhook returns HTTP 400 before touching the database 4ms
+ ✓ backend/tests/payments.test.ts > Safepay signature and SDK contract > accepts the exact HMAC-SHA512 bytes and rejects tampering or a wrong signature 2ms
+ ✓ backend/tests/payments.test.ts > Safepay signature and SDK contract > uses integer rupees from the hold, stores the tracker before passport/URL, and uses actual SDK methods 4ms
+ ✓ backend/tests/payments.test.ts > Safepay signature and SDK contract > refuses to build checkout if tracker persistence fails or the payment is no longer created ({"data":null,"error":{}}) 2ms
+ ✓ backend/tests/payments.test.ts > Safepay signature and SDK contract > refuses to build checkout if tracker persistence fails or the payment is no longer created ({"data":null,"error":null}) 1ms
+ ✓ backend/tests/payments.test.ts > Safepay signature and SDK contract > uses a five minute hold by default and rejects invalid configuration 0ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > re-fetches paid state with the documented direct response or nested tracker (nested: false) 1ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > re-fetches paid state with the documented direct response or nested tracker (nested: true) 1ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > does not confirm a success event if the fetched tracker is unpaid 0ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > does not confirm if the reporter returns a different tracker 1ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > does not process records without a verified webhook marker 0ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > makes duplicate paid webhooks a no-op 0ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > routes a mismatched amount to attention instead of allocating a token 0ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > marks failed payments using the failure transaction after re-fetching 0ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > a delayed failed event cannot undo a tracker that has since been paid 0ms
+ ✓ backend/tests/payments.test.ts > Verified webhook processing > uses the existing clinic queue channel for attention without exposing patient details 0ms
+ ✓ backend/tests/payments.test.ts > keeps minute-based expiry running while a provider retry is slow 3ms
+ ✓ test/database-live-rls.test.ts > Live Supabase Database & Security Verification > Database Schema & Connectivity > successfully connects to the database via service role client 1692ms
+ ✓ test/database-live-rls.test.ts > Live Supabase Database & Security Verification > Database Schema & Connectivity > verifies essential schema tables exist and are queryable by admin 2453ms
+ ✓ test/database-live-rls.test.ts > Live Supabase Database & Security Verification > Database RLS (Row Level Security) Enforcement > enforces RLS: anonymous clients cannot read profiles 224ms
+ ✓ test/database-live-rls.test.ts > Live Supabase Database & Security Verification > Database RLS (Row Level Security) Enforcement > enforces RLS: anonymous clients cannot insert into profiles 274ms
+ ✓ test/database-live-rls.test.ts > Live Supabase Database & Security Verification > Database RLS (Row Level Security) Enforcement > enforces RLS: anonymous clients cannot insert doctor records 215ms
+ ✓ test/database-live-rls.test.ts > Live Supabase Database & Security Verification > Database RLS (Row Level Security) Enforcement > enforces RLS: anonymous clients cannot create tokens without book_token or auth 217ms
+ ✓ test/database-live-rls.test.ts > Live Supabase Database & Security Verification > allows public read for clinics to support patient clinic discovery 206ms
+ ✓ test/database-live-rls.test.ts > Live Supabase Database & Security Verification > allows public read for doctors to support directory browsing 201ms
 
  Test Files  6 passed (6)
       Tests  100 passed (100)
